@@ -5,37 +5,37 @@
 //  Created by Codex on 1/5/26.
 //
 
-import Foundation
 import Combine
-import FirebaseAuth
+import Foundation
+import Supabase
 
 @MainActor
 final class SessionStore: ObservableObject {
-    @Published private(set) var user: User?
-    private var handle: AuthStateDidChangeListenerHandle?
+    @Published private(set) var userId: UUID?
+    @Published private(set) var isReady = false
 
-    init() {
-        handle = Auth.auth().addStateDidChangeListener { [weak self] _, user in
-            self?.user = user
-        }
-    }
-
-    deinit {
-        if let handle {
-            Auth.auth().removeStateDidChangeListener(handle)
+    /// Follows sign-ins and sign-outs until cancelled.
+    func run() async {
+        for await (_, session) in Backend.client.auth.authStateChanges {
+            userId = session?.user.id
+            isReady = true
         }
     }
 
     func signIn(email: String, password: String) async throws {
-        _ = try await Auth.auth().signIn(withEmail: email, password: password)
+        try await Backend.client.auth.signIn(email: email, password: password)
     }
 
-    func signUp(email: String, password: String) async throws {
-        let result = try await Auth.auth().createUser(withEmail: email, password: password)
-        try await FirestoreService.ensureUserProfile(user: result.user)
+    /// Returns false if the person has to confirm their email before signing in.
+    func signUp(name: String, email: String, password: String) async throws -> Bool {
+        let response = try await Backend.client.auth.signUp(
+            email: email, password: password, data: ["name": .string(name)]
+        )
+        return response.session != nil
     }
 
-    func signOut() throws {
-        try Auth.auth().signOut()
+    func signOut() async {
+        // This phone is signed out even if the server can't be reached.
+        try? await Backend.client.auth.signOut(scope: .local)
     }
 }

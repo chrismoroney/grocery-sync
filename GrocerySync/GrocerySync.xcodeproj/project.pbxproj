@@ -7,9 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		23AD93A82F0C8B2A00EB9B0C /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = 23AD93A72F0C8B2A00EB9B0C /* FirebaseAuth */; };
-		23AD93AA2F0C8B3100EB9B0C /* FirebaseFirestore in Frameworks */ = {isa = PBXBuildFile; productRef = 23AD93A92F0C8B3100EB9B0C /* FirebaseFirestore */; };
-		23AD93AC2F0C8B4900EB9B0C /* FirebaseCore in Frameworks */ = {isa = PBXBuildFile; productRef = 23AD93AB2F0C8B4900EB9B0C /* FirebaseCore */; };
+		23AD93A82F0C8B2A00EB9B0C /* Supabase in Frameworks */ = {isa = PBXBuildFile; productRef = 23AD93A72F0C8B2A00EB9B0C /* Supabase */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -58,9 +56,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				23AD93A82F0C8B2A00EB9B0C /* FirebaseAuth in Frameworks */,
-				23AD93AC2F0C8B4900EB9B0C /* FirebaseCore in Frameworks */,
-				23AD93AA2F0C8B3100EB9B0C /* FirebaseFirestore in Frameworks */,
+				23AD93A82F0C8B2A00EB9B0C /* Supabase in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -129,9 +125,7 @@
 			);
 			name = GrocerySync;
 			packageProductDependencies = (
-				23AD93A72F0C8B2A00EB9B0C /* FirebaseAuth */,
-				23AD93A92F0C8B3100EB9B0C /* FirebaseFirestore */,
-				23AD93AB2F0C8B4900EB9B0C /* FirebaseCore */,
+				23AD93A72F0C8B2A00EB9B0C /* Supabase */,
 			);
 			productName = GrocerySync;
 			productReference = 23AD93632F0C832A00EB9B0C /* GrocerySync.app */;
@@ -216,7 +210,7 @@
 			mainGroup = 23AD935A2F0C832A00EB9B0C;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
-				23AD938F2F0C884400EB9B0C /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
+				23AD938F2F0C884400EB9B0C /* XCRemoteSwiftPackageReference "supabase-swift" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 23AD93642F0C832A00EB9B0C /* Products */;
@@ -344,7 +338,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 26.2;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
@@ -401,7 +395,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 26.2;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
@@ -480,7 +474,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 26.2;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = chrismoroney.GrocerySyncTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -501,7 +495,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 26.2;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = chrismoroney.GrocerySyncTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -595,31 +589,21 @@
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
-		23AD938F2F0C884400EB9B0C /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
+		23AD938F2F0C884400EB9B0C /* XCRemoteSwiftPackageReference "supabase-swift" */ = {
 			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/firebase/firebase-ios-sdk";
+			repositoryURL = "https://github.com/supabase/supabase-swift";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 12.7.0;
+				minimumVersion = 2.56.0;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		23AD93A72F0C8B2A00EB9B0C /* FirebaseAuth */ = {
+		23AD93A72F0C8B2A00EB9B0C /* Supabase */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 23AD938F2F0C884400EB9B0C /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
-			productName = FirebaseAuth;
-		};
-		23AD93A92F0C8B3100EB9B0C /* FirebaseFirestore */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 23AD938F2F0C884400EB9B0C /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
-			productName = FirebaseFirestore;
-		};
-		23AD93AB2F0C8B4900EB9B0C /* FirebaseCore */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 23AD938F2F0C884400EB9B0C /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
-			productName = FirebaseCore;
+			package = 23AD938F2F0C884400EB9B0C /* XCRemoteSwiftPackageReference "supabase-swift" */;
+			productName = Supabase;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

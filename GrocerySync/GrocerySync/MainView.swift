@@ -6,22 +6,24 @@
 //
 
 import SwiftUI
-import FirebaseAuth
 
+/// Owns the signed-in person's lists and keeps them syncing while the app is open.
 struct MainView: View {
-    let user: User
+    @StateObject private var store: GroceryStore
+    @Environment(\.scenePhase) private var scenePhase
+
+    init(userId: UUID) {
+        _store = StateObject(wrappedValue: GroceryStore(userId: userId))
+    }
 
     var body: some View {
-        TabView {
-            GroupListView(user: user)
-                .tabItem {
-                    Label("Groups", systemImage: "person.3")
+        GroupListView()
+            .environmentObject(store)
+            .task { await store.run() }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active {
+                    Task { await store.sync() }
                 }
-
-            InvitesView(user: user)
-                .tabItem {
-                    Label("Invites", systemImage: "envelope")
-                }
-        }
+            }
     }
 }

@@ -6,107 +6,132 @@
 //
 
 import SwiftUI
-import FirebaseAuth
 
 struct GroupListView: View {
-    @EnvironmentObject private var session: SessionStore
-    let user: User
+    private enum Prompt: Identifiable {
+        case create, join
+        var id: Self { self }
+    }
 
-    @StateObject private var viewModel = UserGroupsViewModel()
-    @State private var showingCreate = false
-    @State private var newGroupName = ""
-    @State private var errorMessage: String?
+    @EnvironmentObject private var session: SessionStore
+    @EnvironmentObject private var store: GroceryStore
+    @State private var prompt: Prompt?
 
     var body: some View {
         NavigationStack {
             List {
-                if viewModel.groups.isEmpty {
-                    Text("No groups yet. Create one to get started.")
+                SyncProblemRow()
+
+                if !store.hasLoaded {
+                    if store.syncProblem == nil { ProgressView() }
+                } else if store.groups.isEmpty {
+                    Text("No groups yet. Create one, or join with a code from someone in your family.")
                         .foregroundStyle(.secondary)
-                } else {
-                    ForEach(viewModel.groups) { group in
-                        NavigationLink {
-                            if let groupId = group.id {
-                                GroupDetailView(user: user, groupId: groupId, groupName: group.groupName, role: group.role)
-                            }
-                        } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(group.groupName)
-                                    .font(.headline)
-                                Text(group.role.capitalized)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
                 }
-            }
-            .navigationTitle("Groups")
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button {
-                        showingCreate = true
-                    } label: {
-                        Image(systemName: "plus")
+
+                ForEach(store.groups) { group in
+                    NavigationLink(value: group.id) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(group.name)
+                                .font(.headline)
+                            Text(summary(of: group))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
 
-                ToolbarItem(placement: .navigationBarLeading) {
+                Section {
+                    Button("Create a group") { prompt = .create }
+                    Button("Join with a code") { prompt = .join }
+                }
+            }
+            .navigationTitle("Groups")
+            .navigationDestination(for: UUID.self) { GroupDetailView(groupId: $0) }
+            .refreshable { await store.sync() }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
                     Button("Sign out") {
-                        do {
-                            try session.signOut()
-                        } catch {
-                            errorMessage = error.localizedDescription
-                        }
+                        Task { await session.signOut() }
                     }
                 }
             }
-            .alert("Error", isPresented: Binding(
-                get: { errorMessage != nil },
-                set: { if !$0 { errorMessage = nil } }
-            )) {
-                Button("OK", role: .cancel) { errorMessage = nil }
-            } message: {
-                Text(errorMessage ?? "")
-            }
-            .sheet(isPresented: $showingCreate) {
-                NavigationStack {
-                    Form {
-                        Section("Group name") {
-                            TextField("e.g. Moroney Family", text: $newGroupName)
-                        }
-                    }
-                    .navigationTitle("New Group")
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Cancel") { showingCreate = false }
-                        }
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Create") {
-                                Task { await createGroup() }
-                            }
-                            .disabled(newGroupName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        }
-                    }
+            .sheet(item: $prompt) { prompt in
+                switch prompt {
+                case .create:
+                    TextPromptView(
+                        title: "New Group", placeholder: "e.g. Moroney Family", action: "Create",
+                        submit: store.createGroup(named:)
+                    )
+                case .join:
+                    TextPromptView(
+                        title: "Join a Group", placeholder: "Invite code", action: "Join", isCode: true,
+                        submit: store.joinGroup(code:)
+                    )
                 }
-            }
-            .onAppear {
-                viewModel.start(userId: user.uid)
-            }
-            .onDisappear {
-                viewModel.stop()
             }
         }
     }
 
-    private func createGroup() async {
-        let trimmed = newGroupName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+    private func summary(of group: GroceryGroup) -> String {
+        if let shopper = group.activeShopper() {
+            return shopper == store.userId
+                ? "You're at the store" : "\(group.memberName(shopper) ?? "Someone") is at the store"
+        }
+        let count = group.items.filter { !$0.isChecked }.count
+        return count == 0 ? "Nothing to get" : "\(count) to get"
+    }
+}
 
+/// A sheet that asks for one line of text and stays open if submitting fails.
+private struct TextPromptView: View {
+    let title: String
+    let placeholder: String
+    let action: String
+    var isCode = false
+    let submit: (String) async throws -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+    @State private var errorMessage: String?
+    @State private var isLoading = false
+
+    private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField(placeholder, text: $text)
+                        .textInputAutocapitalization(isCode ? .characters : .words)
+                        .autocorrectionDisabled(isCode)
+                } footer: {
+                    if let errorMessage {
+                        Text(errorMessage).foregroundStyle(.red)
+                    }
+                }
+            }
+            .navigationTitle(title)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(action) {
+                        Task { await run() }
+                    }
+                    .disabled(isLoading || trimmed.isEmpty)
+                }
+            }
+        }
+    }
+
+    private func run() async {
+        isLoading = true
+        defer { isLoading = false }
         do {
-            try await FirestoreService.createGroup(name: trimmed, user: user)
-            newGroupName = ""
-            showingCreate = false
+            try await submit(trimmed)
+            dismiss()
         } catch {
             errorMessage = error.localizedDescription
         }

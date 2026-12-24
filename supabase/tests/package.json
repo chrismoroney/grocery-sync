@@ -1,0 +1,14 @@
+{
+  "name": "grocery-sync-backend-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "supabase --workdir ../.. start -x studio,imgproxy,storage-api,edge-runtime,logflare,vector,postgres-meta,mailpit,supavisor",
+    "stop": "supabase --workdir ../.. stop --no-backup",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "@supabase/supabase-js": "^2.0.0",
+    "supabase": "^3.8.0"
+  }
+}
