@@ -1,0 +1,258 @@
+//
+//  GroceryStore.swift
+//  GrocerySync
+//
+
+import Combine
+import Foundation
+import Supabase
+
+/// Every group the signed-in person belongs to, kept in step with the server.
+///
+/// Changes show up right away and go into a queue that is saved on the phone and sent
+/// when there is a connection, so the list keeps working in a store with bad signal.
+@MainActor
+final class GroceryStore: ObservableObject {
+    @Published private(set) var groups: [GroceryGroup] = []
+    @Published private(set) var hasLoaded = false
+    /// Why the list may be out of date, if it may be.
+    @Published private(set) var syncProblem: String?
+
+    let userId: UUID
+
+    private struct SavedState: Codable {
+        var serverGroups: [GroceryGroup] = []
+        var pending: [PendingChange] = []
+    }
+
+    private var state = SavedState()
+    private var isSyncing = false
+    private var needsAnotherSync = false
+    private var listeners: [UUID: Task<Void, Never>] = [:]
+    private let fileURL: URL
+
+    init(userId: UUID, directory: URL = .applicationSupportDirectory) {
+        self.userId = userId
+        fileURL = directory.appending(path: "groceries-\(userId.uuidString).json")
+        if let data = try? Data(contentsOf: fileURL),
+           let saved = try? JSONDecoder().decode(SavedState.self, from: data) {
+            state = saved
+            hasLoaded = !saved.serverGroups.isEmpty
+            refreshGroups()
+        }
+    }
+
+    #if DEBUG
+    /// A store with made-up groups, for previews and screenshots.
+    init(previewing groups: [GroceryGroup], as userId: UUID) {
+        self.userId = userId
+        fileURL = .temporaryDirectory.appending(path: "preview-\(UUID().uuidString).json")
+        state.serverGroups = groups
+        hasLoaded = true
+        refreshGroups()
+    }
+    #endif
+
+    // MARK: - Changes to the list
+
+    func addItem(named name: String, to groupId: UUID) {
+        let item = GroceryItem(
+            id: UUID(), groupId: groupId, name: name, isChecked: false, createdBy: userId, createdAt: Date()
+        )
+        enqueue(.add(item), in: groupId)
+    }
+
+    func toggle(_ item: GroceryItem) {
+        enqueue(.setChecked(itemId: item.id, isChecked: !item.isChecked), in: item.groupId)
+    }
+
+    func delete(_ items: [GroceryItem], from groupId: UUID) {
+        enqueue(.delete(itemIds: items.map(\.id)), in: groupId)
+    }
+
+    func startTrip(in groupId: UUID) {
+        enqueue(.startTrip(userId: userId, at: Date()), in: groupId)
+    }
+
+    func endTrip(in groupId: UUID) {
+        enqueue(.endTrip, in: groupId)
+    }
+
+    private func enqueue(_ action: PendingChange.Action, in groupId: UUID) {
+        state.pending.append(PendingChange(groupId: groupId, action: action))
+        stateChanged()
+        Task { await sync() }
+    }
+
+    // MARK: - Groups (these need a connection)
+
+    func createGroup(named name: String) async throws {
+        try await Backend.client.rpc("create_group", params: ["group_name": name]).execute()
+        await sync()
+    }
+
+    func joinGroup(code: String) async throws {
+        try await Backend.client.rpc("join_group", params: ["code": code]).execute()
+        await sync()
+    }
+
+    // MARK: - Syncing
+
+    /// Runs until cancelled. Live updates trigger a sync at once; the timer catches
+    /// anything missed while the connection was down.
+    func run() async {
+        while !Task.isCancelled {
+            await sync()
+            try? await Task.sleep(for: .seconds(15))
+        }
+        listeners.values.forEach { $0.cancel() }
+        listeners = [:]
+    }
+
+    func sync() async {
+        guard !isSyncing else {
+            needsAnotherSync = true
+            return
+        }
+        isSyncing = true
+        defer { isSyncing = false }
+
+        repeat {
+            needsAnotherSync = false
+            do {
+                // Fails here, rather than sending as a signed-out visitor, if sign-in can't be renewed.
+                _ = try await Backend.client.auth.session
+                let rejection = try await sendPending()
+                state.serverGroups = try await Backend.client.from("groups")
+                    .select(GroceryGroup.columns)
+                    .order("created_at")
+                    .execute()
+                    .value
+                hasLoaded = true
+                stateChanged()
+                listenForChanges()
+                syncProblem = rejection
+            } catch is CancellationError {
+                return
+            } catch let error as URLError {
+                if error.code != .cancelled {
+                    syncProblem = "You're offline. Changes are saved and will be sent when you reconnect."
+                }
+                return
+            } catch {
+                syncProblem = "Couldn't update the list: \(error.localizedDescription)"
+                return
+            }
+        } while needsAnotherSync
+    }
+
+    /// Returns a message if the server refused a change. Refused changes are dropped, so
+    /// one bad change can't hold up the rest; any other failure is thrown and retried.
+    private func sendPending() async throws -> String? {
+        var rejection: String?
+        while let change = state.pending.first {
+            do {
+                try await send(change)
+            } catch let error as PostgrestError where Self.isPermanent(error) {
+                rejection = "A change wasn't saved: \(error.message)"
+            }
+            // Only this function removes changes, so the first one is still the one just sent.
+            state.pending.removeFirst()
+            // Keep showing it until the next fetch includes it.
+            change.apply(to: &state.serverGroups)
+            stateChanged()
+        }
+        return rejection
+    }
+
+    /// Bad data, broken constraints and missing permission won't get better by retrying.
+    nonisolated static func isPermanent(_ error: PostgrestError) -> Bool {
+        guard let code = error.code else { return false }
+        return code.count == 5 && ["22", "23", "42"].contains(String(code.prefix(2)))
+    }
+
+    private func send(_ change: PendingChange) async throws {
+        let client = Backend.client
+        switch change.action {
+        case .add(let item):
+            // Ignoring duplicates makes it safe to resend when the reply got lost.
+            let row: [String: AnyJSON] = [
+                "id": .string(item.id.uuidString),
+                "group_id": .string(item.groupId.uuidString),
+                "name": .string(item.name),
+                "created_by": .string(userId.uuidString),
+                "created_at": .string(Self.timestamp(item.createdAt))
+            ]
+            try await client.from("items")
+                .upsert(row, onConflict: "id", returning: .minimal, ignoreDuplicates: true)
+                .execute()
+        case .setChecked(let itemId, let isChecked):
+            try await client.from("items")
+                .update(["is_checked": isChecked], returning: .minimal)
+                .eq("id", value: itemId)
+                .execute()
+        case .delete(let itemIds):
+            try await client.from("items")
+                .delete(returning: .minimal)
+                .in("id", values: itemIds)
+                .execute()
+        case .startTrip(let shopperId, let date):
+            try await updateTrip(change.groupId, [
+                "shopper_id": .string(shopperId.uuidString),
+                "shopping_started_at": .string(Self.timestamp(date))
+            ])
+        case .endTrip:
+            try await updateTrip(change.groupId, ["shopper_id": .null, "shopping_started_at": .null])
+        }
+    }
+
+    private func updateTrip(_ groupId: UUID, _ values: [String: AnyJSON]) async throws {
+        try await Backend.client.from("groups")
+            .update(values, returning: .minimal)
+            .eq("id", value: groupId)
+            .execute()
+    }
+
+    private static func timestamp(_ date: Date) -> String {
+        date.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
+    }
+
+    private func listenForChanges() {
+        for id in state.serverGroups.map(\.id) where listeners[id] == nil {
+            listeners[id] = Task { [weak self] in
+                // Postgres writes ids in lowercase, and topic names are case-sensitive.
+                let channel = Backend.client.channel("group:\(id.uuidString.lowercased())") {
+                    $0.isPrivate = true
+                }
+                let changes = channel.broadcastStream(event: "changed")
+                do {
+                    try await channel.subscribeWithError()
+                    for await _ in changes {
+                        await self?.sync()
+                    }
+                } catch {
+                    // The next successful sync tries again.
+                }
+                await Backend.client.removeChannel(channel)
+                if !Task.isCancelled { self?.listeners[id] = nil }
+            }
+        }
+    }
+
+    // MARK: - Saving
+
+    private func stateChanged() {
+        refreshGroups()
+        try? FileManager.default.createDirectory(
+            at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true
+        )
+        try? JSONEncoder().encode(state).write(to: fileURL, options: .atomic)
+    }
+
+    private func refreshGroups() {
+        var groups = state.serverGroups
+        for change in state.pending { change.apply(to: &groups) }
+        for index in groups.indices { groups[index].items.sort { $0.createdAt < $1.createdAt } }
+        if groups != self.groups { self.groups = groups }
+    }
+}

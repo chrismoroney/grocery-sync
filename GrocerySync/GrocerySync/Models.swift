@@ -6,109 +6,119 @@
 //
 
 import Foundation
-import FirebaseFirestore
 
-private func firestoreDate(_ value: Any?) -> Date? {
-    if let timestamp = value as? Timestamp {
-        return timestamp.dateValue()
-    }
-    return value as? Date
-}
+nonisolated struct GroceryGroup: Codable, Identifiable, Equatable, Sendable {
+    /// The columns to request so the response decodes into this type.
+    static let columns = """
+        id,name,invite_code,shopper_id,shopping_started_at,\
+        group_members(user_id,profiles(name)),\
+        items(id,group_id,name,is_checked,created_by,created_at)
+        """
 
-struct UserGroup: Identifiable {
-    var id: String?
-    var groupName: String
-    var role: String
-    var joinedAt: Date
+    /// A trip nobody ended stops counting after this long.
+    static let maximumTripDuration: TimeInterval = 4 * 60 * 60
 
-    init(id: String?, groupName: String, role: String, joinedAt: Date) {
-        self.id = id
-        self.groupName = groupName
-        self.role = role
-        self.joinedAt = joinedAt
-    }
+    var id: UUID
+    var name: String
+    var inviteCode: String
+    var shopperId: UUID?
+    var shoppingStartedAt: Date?
+    var members: [GroupMember]
+    var items: [GroceryItem]
 
-    init?(id: String?, data: [String: Any]) {
-        guard
-            let groupName = data["groupName"] as? String,
-            let role = data["role"] as? String,
-            let joinedAt = firestoreDate(data["joinedAt"])
-        else {
-            return nil
-        }
-
-        self.init(id: id, groupName: groupName, role: role, joinedAt: joinedAt)
-    }
-}
-
-struct GroupInvite: Identifiable {
-    var id: String?
-    var groupId: String
-    var groupName: String
-    var invitedEmail: String
-    var inviterId: String
-    var status: String
-    var createdAt: Date
-
-    init(id: String?, groupId: String, groupName: String, invitedEmail: String, inviterId: String, status: String, createdAt: Date) {
-        self.id = id
-        self.groupId = groupId
-        self.groupName = groupName
-        self.invitedEmail = invitedEmail
-        self.inviterId = inviterId
-        self.status = status
-        self.createdAt = createdAt
+    enum CodingKeys: String, CodingKey {
+        case id, name, items
+        case inviteCode = "invite_code"
+        case shopperId = "shopper_id"
+        case shoppingStartedAt = "shopping_started_at"
+        case members = "group_members"
     }
 
-    init?(id: String?, data: [String: Any]) {
-        guard
-            let groupId = data["groupId"] as? String,
-            let groupName = data["groupName"] as? String,
-            let invitedEmail = data["invitedEmail"] as? String,
-            let inviterId = data["inviterId"] as? String,
-            let status = data["status"] as? String,
-            let createdAt = firestoreDate(data["createdAt"])
-        else {
-            return nil
-        }
+    /// Whoever is at the store right now.
+    func activeShopper(at date: Date = Date()) -> UUID? {
+        guard let shopperId, let shoppingStartedAt,
+              date.timeIntervalSince(shoppingStartedAt) < Self.maximumTripDuration
+        else { return nil }
+        return shopperId
+    }
 
-        self.init(
-            id: id,
-            groupId: groupId,
-            groupName: groupName,
-            invitedEmail: invitedEmail,
-            inviterId: inviterId,
-            status: status,
-            createdAt: createdAt
-        )
+    /// Things other people added after the current trip began.
+    func newItemIds(at date: Date = Date()) -> Set<UUID> {
+        guard let shopper = activeShopper(at: date), let shoppingStartedAt else { return [] }
+        return Set(items.filter {
+            !$0.isChecked && $0.createdBy != shopper && $0.createdAt > shoppingStartedAt
+        }.map(\.id))
+    }
+
+    func memberName(_ userId: UUID?) -> String? {
+        members.first { $0.userId == userId }?.profile.name
     }
 }
 
-struct GroupItem: Identifiable {
-    var id: String?
+nonisolated struct GroupMember: Codable, Equatable, Sendable {
+    nonisolated struct Profile: Codable, Equatable, Sendable {
+        var name: String
+    }
+
+    var userId: UUID
+    var profile: Profile
+
+    enum CodingKeys: String, CodingKey {
+        case userId = "user_id"
+        case profile = "profiles"
+    }
+}
+
+nonisolated struct GroceryItem: Codable, Identifiable, Equatable, Sendable {
+    var id: UUID
+    var groupId: UUID
     var name: String
     var isChecked: Bool
+    var createdBy: UUID?
     var createdAt: Date
-    var createdBy: String
 
-    init(id: String?, name: String, isChecked: Bool, createdAt: Date, createdBy: String) {
-        self.id = id
-        self.name = name
-        self.isChecked = isChecked
-        self.createdAt = createdAt
-        self.createdBy = createdBy
+    enum CodingKeys: String, CodingKey {
+        case id, name
+        case groupId = "group_id"
+        case isChecked = "is_checked"
+        case createdBy = "created_by"
+        case createdAt = "created_at"
+    }
+}
+
+/// Something done on this phone that the server may not have yet.
+nonisolated struct PendingChange: Codable, Equatable, Sendable {
+    nonisolated enum Action: Codable, Equatable, Sendable {
+        case add(GroceryItem)
+        case setChecked(itemId: UUID, isChecked: Bool)
+        case delete(itemIds: [UUID])
+        case startTrip(userId: UUID, at: Date)
+        case endTrip
     }
 
-    init?(id: String?, data: [String: Any]) {
-        guard
-            let name = data["name"] as? String,
-            let isChecked = data["isChecked"] as? Bool,
-            let createdAt = firestoreDate(data["createdAt"]),
-            let createdBy = data["createdBy"] as? String
-        else {
-            return nil
-        }
+    var groupId: UUID
+    var action: Action
 
-        self.init(id: id, name: name, isChecked: isChecked, createdAt: createdAt, createdBy: createdBy)
+    /// Shows this change on top of what the server last sent.
+    func apply(to groups: inout [GroceryGroup]) {
+        guard let index = groups.firstIndex(where: { $0.id == groupId }) else { return }
+        switch action {
+        case .add(let item):
+            if !groups[index].items.contains(where: { $0.id == item.id }) {
+                groups[index].items.append(item)
+            }
+        case .setChecked(let itemId, let isChecked):
+            if let itemIndex = groups[index].items.firstIndex(where: { $0.id == itemId }) {
+                groups[index].items[itemIndex].isChecked = isChecked
+            }
+        case .delete(let itemIds):
+            groups[index].items.removeAll { itemIds.contains($0.id) }
+        case .startTrip(let userId, let date):
+            groups[index].shopperId = userId
+            groups[index].shoppingStartedAt = date
+        case .endTrip:
+            groups[index].shopperId = nil
+            groups[index].shoppingStartedAt = nil
+        }
     }
 }

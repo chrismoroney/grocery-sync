@@ -5,13 +5,77 @@
 //  Created by Chris Moroney on 1/5/26.
 //
 
+import Foundation
+import Supabase
 import Testing
 @testable import GrocerySync
 
+@MainActor
 struct GrocerySyncTests {
+    private let start = Date(timeIntervalSince1970: 1_000_000)
+    private let shopper = UUID()
+    private let family = UUID()
 
-    @Test func example() async throws {
-        // Write your test here and use APIs like `#expect(...)` to check expected conditions.
+    private func group(items: [GroceryItem] = []) -> GroceryGroup {
+        GroceryGroup(
+            id: UUID(), name: "Family", inviteCode: "ABCD2345", shopperId: shopper, shoppingStartedAt: start,
+            members: [], items: items
+        )
     }
 
+    private func item(by userId: UUID, after seconds: TimeInterval, isChecked: Bool = false) -> GroceryItem {
+        GroceryItem(
+            id: UUID(), groupId: UUID(), name: "Milk", isChecked: isChecked, createdBy: userId,
+            createdAt: start.addingTimeInterval(seconds)
+        )
+    }
+
+    @Test func forgottenTripExpires() {
+        #expect(group().activeShopper(at: start.addingTimeInterval(60 * 60)) == shopper)
+        #expect(group().activeShopper(at: start.addingTimeInterval(5 * 60 * 60)) == nil)
+    }
+
+    @Test func onlyOthersItemsAddedDuringTripAreNew() {
+        let added = item(by: family, after: 60)
+        let trip = group(items: [
+            added, item(by: family, after: -60), item(by: shopper, after: 60),
+            item(by: family, after: 60, isChecked: true)
+        ])
+        #expect(trip.newItemIds(at: start.addingTimeInterval(120)) == [added.id])
+    }
+
+    @Test func pendingChangesShowOnTopOfServerState() {
+        let milk = item(by: family, after: 0)
+        let eggs = item(by: shopper, after: 1)
+        var groups = [group(items: [milk])]
+        let id = groups[0].id
+        func apply(_ action: PendingChange.Action) {
+            PendingChange(groupId: id, action: action).apply(to: &groups)
+        }
+
+        apply(.add(eggs))
+        apply(.add(eggs)) // The server may already have it.
+        #expect(groups[0].items.map(\.id) == [milk.id, eggs.id])
+        apply(.setChecked(itemId: milk.id, isChecked: true))
+        #expect(groups[0].items[0].isChecked)
+        apply(.delete(itemIds: [milk.id]))
+        #expect(groups[0].items.map(\.id) == [eggs.id])
+        apply(.endTrip)
+        #expect(groups[0].shopperId == nil)
+    }
+
+    @Test func onlyRefusedChangesAreDropped() {
+        #expect(GroceryStore.isPermanent(PostgrestError(code: "23514", message: "bad name")))
+        #expect(GroceryStore.isPermanent(PostgrestError(code: "42501", message: "not allowed")))
+        #expect(!GroceryStore.isPermanent(PostgrestError(code: "PGRST301", message: "expired")))
+        #expect(!GroceryStore.isPermanent(PostgrestError(message: "gateway timeout")))
+    }
+
+    @Test(arguments: [
+        ("Milk", "🥛"), ("2 dozen eggs", "🥚"), ("Eggplant", "🍆"), ("Peanut butter", "🥜"), ("Tomatoes", "🍅"),
+        ("Strawberries", "🍓"), ("Ice cream", "🍦"), ("Cookies", "🍪"), ("Peaches", "🍑"), ("Surprise me", "🛍️")
+    ])
+    func itemsGetFittingStickers(name: String, emoji: String) {
+        #expect(GroceryEmoji.emoji(for: name) == emoji)
+    }
 }

@@ -9,36 +9,59 @@ import SwiftUI
 
 struct AuthView: View {
     @EnvironmentObject private var session: SessionStore
+    @State private var name = ""
     @State private var email = ""
     @State private var password = ""
     @State private var isSignUp = false
     @State private var errorMessage: String?
+    @State private var notice: String?
     @State private var isLoading = false
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 16) {
-                Text(isSignUp ? "Create an account" : "Welcome back")
-                    .font(.title2)
-                    .fontWeight(.semibold)
+        ScrollView {
+            VStack(spacing: 22) {
+                VStack(spacing: 6) {
+                    Image(.basketMascot)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 170)
+                        .accessibilityHidden(true)
+                    Text("GrocerySync")
+                        .font(.largeTitle.weight(.black))
+                    Text(isSignUp ? "Set up your spot at the market" : "Welcome back to the market")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(Color.marketInkSoft)
+                }
 
                 VStack(spacing: 12) {
+                    if isSignUp {
+                        TextField("Your name", text: $name)
+                            .textContentType(.givenName)
+                            .marketField()
+                    }
+
                     TextField("Email", text: $email)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .textContentType(.emailAddress)
                         .keyboardType(.emailAddress)
-                        .textFieldStyle(.roundedBorder)
+                        .marketField()
 
                     SecureField("Password", text: $password)
                         .textContentType(isSignUp ? .newPassword : .password)
-                        .textFieldStyle(.roundedBorder)
+                        .marketField()
                 }
 
                 if let errorMessage {
                     Text(errorMessage)
-                        .foregroundStyle(.red)
-                        .font(.footnote)
+                        .foregroundStyle(Color.marketTomato)
+                        .font(.footnote.weight(.semibold))
+                        .multilineTextAlignment(.center)
+                }
+
+                if let notice {
+                    Text(notice)
+                        .font(.footnote.weight(.semibold))
                         .multilineTextAlignment(.center)
                 }
 
@@ -47,37 +70,61 @@ struct AuthView: View {
                         await submit()
                     }
                 } label: {
-                    if isLoading {
-                        ProgressView()
-                    } else {
-                        Text(isSignUp ? "Sign up" : "Sign in")
-                            .frame(maxWidth: .infinity)
+                    Group {
+                        if isLoading {
+                            ProgressView()
+                        } else {
+                            Text(isSignUp ? "Sign up" : "Sign in")
+                        }
                     }
+                    .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(isLoading || email.isEmpty || password.isEmpty)
+                .buttonStyle(ChunkyButtonStyle())
+                .disabled(isLoading || email.isEmpty || password.isEmpty || (isSignUp && trimmedName.isEmpty))
 
                 Button {
                     isSignUp.toggle()
                     errorMessage = nil
+                    notice = nil
                 } label: {
                     Text(isSignUp ? "Already have an account? Sign in" : "Need an account? Sign up")
-                        .font(.footnote)
+                        .font(.subheadline.weight(.bold))
                 }
             }
-            .padding()
-            .navigationTitle("GrocerySync")
+            .foregroundStyle(Color.marketInk)
+            .frame(maxWidth: 420)
+            .padding(24)
+            .frame(maxWidth: .infinity)
         }
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            Awning()
+                .frame(height: 64)
+                .background(alignment: .top) {
+                    // Carries the awning up behind the status bar.
+                    Color.marketWood.frame(height: 8).ignoresSafeArea(edges: .top)
+                }
+        }
+        .background(Color.marketSky.ignoresSafeArea())
+    }
+
+    private var trimmedName: String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func submit() async {
         errorMessage = nil
+        notice = nil
         isLoading = true
         defer { isLoading = false }
 
         do {
             if isSignUp {
-                try await session.signUp(email: email, password: password)
+                let isSignedIn = try await session.signUp(name: trimmedName, email: email, password: password)
+                if !isSignedIn {
+                    notice = "Check your email to confirm your account, then sign in."
+                    isSignUp = false
+                }
             } else {
                 try await session.signIn(email: email, password: password)
             }

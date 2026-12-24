@@ -6,107 +6,240 @@
 //
 
 import SwiftUI
-import FirebaseAuth
 
 struct GroupListView: View {
-    @EnvironmentObject private var session: SessionStore
-    let user: User
+    private enum Prompt: Identifiable {
+        case create, join
+        var id: Self { self }
+    }
 
-    @StateObject private var viewModel = UserGroupsViewModel()
-    @State private var showingCreate = false
-    @State private var newGroupName = ""
-    @State private var errorMessage: String?
+    @EnvironmentObject private var session: SessionStore
+    @EnvironmentObject private var store: GroceryStore
+    @State private var prompt: Prompt?
 
     var body: some View {
         NavigationStack {
-            List {
-                if viewModel.groups.isEmpty {
-                    Text("No groups yet. Create one to get started.")
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(viewModel.groups) { group in
-                        NavigationLink {
-                            if let groupId = group.id {
-                                GroupDetailView(user: user, groupId: groupId, groupName: group.groupName, role: group.role)
-                            }
-                        } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(group.groupName)
-                                    .font(.headline)
-                                Text(group.role.capitalized)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
-            }
-            .navigationTitle("Groups")
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button {
-                        showingCreate = true
-                    } label: {
-                        Image(systemName: "plus")
-                    }
-                }
+            ScrollView {
+                LazyVStack(spacing: 18) {
+                    SyncProblemRow()
 
-                ToolbarItem(placement: .navigationBarLeading) {
+                    if !store.hasLoaded {
+                        if store.syncProblem == nil { ProgressView().padding(40) }
+                    } else if store.groups.isEmpty {
+                        emptyMarket
+                    }
+
+                    ForEach(store.groups) { group in
+                        NavigationLink(value: group.id) {
+                            GroupStall(group: group, summary: summary(of: group))
+                        }
+                        .buttonStyle(SquishButtonStyle())
+                    }
+
+                    HStack(spacing: 12) {
+                        Button { prompt = .create } label: {
+                            Text("New stall").frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(ChunkyButtonStyle())
+                        Button { prompt = .join } label: {
+                            Text("Join with code").frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(ChunkyButtonStyle(kind: .card))
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+            }
+            .marketScreen(title: "Your Market")
+            .navigationDestination(for: UUID.self) { GroupDetailView(groupId: $0) }
+            .refreshable { await store.sync() }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
                     Button("Sign out") {
-                        do {
-                            try session.signOut()
-                        } catch {
-                            errorMessage = error.localizedDescription
-                        }
+                        Task { await session.signOut() }
                     }
+                    .fontWeight(.semibold)
+                    .tint(Color.marketCanvas)
                 }
             }
-            .alert("Error", isPresented: Binding(
-                get: { errorMessage != nil },
-                set: { if !$0 { errorMessage = nil } }
-            )) {
-                Button("OK", role: .cancel) { errorMessage = nil }
-            } message: {
-                Text(errorMessage ?? "")
-            }
-            .sheet(isPresented: $showingCreate) {
-                NavigationStack {
-                    Form {
-                        Section("Group name") {
-                            TextField("e.g. Moroney Family", text: $newGroupName)
-                        }
-                    }
-                    .navigationTitle("New Group")
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Cancel") { showingCreate = false }
-                        }
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Create") {
-                                Task { await createGroup() }
-                            }
-                            .disabled(newGroupName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        }
-                    }
+            .sheet(item: $prompt) { prompt in
+                switch prompt {
+                case .create:
+                    TextPromptView(
+                        title: "Open a new stall", hint: "One shared list for your family or group.",
+                        placeholder: "e.g. Moroney Family", action: "Open stall",
+                        submit: store.createGroup(named:)
+                    )
+                case .join:
+                    TextPromptView(
+                        title: "Join a stall", hint: "Ask someone in the group for their invite code.",
+                        placeholder: "Invite code", action: "Join", isCode: true,
+                        submit: store.joinGroup(code:)
+                    )
                 }
-            }
-            .onAppear {
-                viewModel.start(userId: user.uid)
-            }
-            .onDisappear {
-                viewModel.stop()
             }
         }
     }
 
-    private func createGroup() async {
-        let trimmed = newGroupName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+    private var emptyMarket: some View {
+        VStack(spacing: 10) {
+            Image(.basketMascot)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 150)
+                .accessibilityHidden(true)
+            Text("Your market is empty")
+                .font(.title3.weight(.heavy))
+            Text("Open a stall for your family, or join one with their code.")
+                .font(.subheadline)
+                .foregroundStyle(Color.marketInkSoft)
+                .multilineTextAlignment(.center)
+        }
+        .foregroundStyle(Color.marketInk)
+        .padding(.vertical, 28)
+    }
 
+    private func summary(of group: GroceryGroup) -> String {
+        if let shopper = group.activeShopper() {
+            return shopper == store.userId
+                ? "You're at the store" : "\(group.memberName(shopper) ?? "Someone") is at the store"
+        }
+        let count = group.items.filter { !$0.isChecked }.count
+        return count == 0 ? "Nothing to get" : "\(count) to get"
+    }
+}
+
+/// A group drawn as a market stall, with what's on its list set out on the counter.
+private struct GroupStall: View {
+    let group: GroceryGroup
+    let summary: String
+
+    private var goods: [String] {
+        var seen = Set<String>()
+        return group.items
+            .filter { !$0.isChecked }
+            .map { GroceryEmoji.emoji(for: $0.name) }
+            .filter { seen.insert($0).inserted }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Awning(color: Village.awning(for: group.id), stripes: 9)
+                .frame(height: 34)
+                .zIndex(1)
+
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(group.name)
+                        .font(.title3.weight(.heavy))
+                        .foregroundStyle(Color.marketInk)
+                    Text(summary)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.marketInkSoft)
+                }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                if let shopper = group.activeShopper() {
+                    VillagerBadge(userId: shopper, size: 46)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+            .padding(.bottom, 10)
+
+            HStack(spacing: 8) {
+                ForEach(goods.prefix(7), id: \.self) { Text($0) }
+                Spacer(minLength: 0)
+            }
+            .font(.system(size: 26))
+            .frame(minHeight: 34)
+            .padding(.horizontal, 16)
+            .accessibilityHidden(true)
+
+            Color.marketWood
+                .frame(height: 14)
+        }
+        .background(Color.marketCard)
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(Color.marketCardEdge)
+                .offset(y: 4)
+        )
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A sheet that asks for one line of text and stays open if submitting fails.
+private struct TextPromptView: View {
+    let title: String
+    let hint: String
+    let placeholder: String
+    let action: String
+    var isCode = false
+    let submit: (String) async throws -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+    @State private var errorMessage: String?
+    @State private var isLoading = false
+
+    private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 18) {
+                VStack(spacing: 4) {
+                    Text(title)
+                        .font(.title2.weight(.heavy))
+                    Text(hint)
+                        .font(.subheadline)
+                        .foregroundStyle(Color.marketInkSoft)
+                        .multilineTextAlignment(.center)
+                }
+
+                TextField(placeholder, text: $text)
+                    .textInputAutocapitalization(isCode ? .characters : .words)
+                    .autocorrectionDisabled(isCode)
+                    .marketField()
+
+                if let errorMessage {
+                    Text(errorMessage)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Color.marketTomato)
+                }
+
+                Button {
+                    Task { await run() }
+                } label: {
+                    Text(action).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(ChunkyButtonStyle())
+                .disabled(isLoading || trimmed.isEmpty)
+
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(Color.marketInk)
+            .padding(.horizontal, 24)
+            .frame(maxWidth: .infinity)
+            .background(Color.marketSky.ignoresSafeArea())
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+        }
+        .fontDesign(.rounded)
+        .presentationDetents([.medium, .large])
+    }
+
+    private func run() async {
+        isLoading = true
+        defer { isLoading = false }
         do {
-            try await FirestoreService.createGroup(name: trimmed, user: user)
-            newGroupName = ""
-            showingCreate = false
+            try await submit(trimmed)
+            dismiss()
         } catch {
             errorMessage = error.localizedDescription
         }

@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run unit tests
+        env:
+          # xcodebuild passes TEST_RUNNER_* to the tests without the prefix.
+          TEST_RUNNER_SCREENSHOT_DIR: /tmp/screenshots
+        run: |
+          set -o pipefail
+          udid=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')
+          xcodebuild test \
+            -project GrocerySync/GrocerySync.xcodeproj \
+            -scheme GrocerySync \
+            -destination "platform=iOS Simulator,id=$udid" \
+            -only-testing:GrocerySyncTests | xcbeautify --renderer github-actions
+      - name: Save screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: /tmp/screenshots
+
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: supabase/tests
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm start
+      - run: npm test

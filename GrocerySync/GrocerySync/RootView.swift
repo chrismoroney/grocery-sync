@@ -6,21 +6,24 @@
 //
 
 import SwiftUI
-import FirebaseAuth
 
 struct RootView: View {
     @StateObject private var session = SessionStore()
 
     var body: some View {
         Group {
-            if let user = session.user {
-                MainView(user: user)
-                    .environmentObject(session)
-            } else {
+            if let userId = session.userId {
+                MainView(userId: userId)
+                    .id(userId)
+            } else if session.isReady {
                 AuthView()
-                    .environmentObject(session)
+            } else {
+                Color.marketSky.ignoresSafeArea()
             }
         }
+        .environmentObject(session)
+        .fontDesign(.rounded)
+        .task { await session.run() }
     }
 }
 
