@@ -202,7 +202,7 @@ private struct GroceryListView: View {
 
                 Image(systemName: item.isChecked ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 28, weight: .semibold))
-                    .foregroundStyle(item.isChecked ? Color.marketLeaf : Color.marketCardEdge)
+                    .foregroundStyle(item.isChecked ? Color.marketLeaf : Color.marketInkSoft.opacity(0.6))
                     .contentTransition(.symbolEffect(.replace))
                     .accessibilityHidden(true)
             }
@@ -261,7 +261,7 @@ private struct GroceryListView: View {
     /// Stays within thumb's reach while the list scrolls.
     private var addBar: some View {
         HStack(spacing: 10) {
-            TextField("What do we need?", text: $newItemName)
+            TextField("What do we need?", text: $newItemName, prompt: .marketPrompt("What do we need?"))
                 .focused($isAddFieldFocused)
                 .submitLabel(.done)
                 .onSubmit(addItem)
@@ -273,7 +273,7 @@ private struct GroceryListView: View {
         .padding(.horizontal, 16)
         .padding(.top, 12)
         .padding(.bottom, 8)
-        .background(Color.marketWood.ignoresSafeArea(edges: .bottom))
+        .background(WoodPanel().ignoresSafeArea(edges: .bottom))
     }
 
     private var trimmedName: String {

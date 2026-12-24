@@ -54,12 +54,12 @@ struct GroupListView: View {
             .navigationDestination(for: UUID.self) { GroupDetailView(groupId: $0) }
             .refreshable { await store.sync() }
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Sign out") {
-                        Task { await session.signOut() }
-                    }
-                    .fontWeight(.semibold)
-                    .tint(Color.marketCanvas)
+                if #available(iOS 26.0, *) {
+                    // Without this, a pale glass capsule hides the cream text.
+                    ToolbarItem(placement: .topBarTrailing) { signOutButton }
+                        .sharedBackgroundVisibility(.hidden)
+                } else {
+                    ToolbarItem(placement: .topBarTrailing) { signOutButton }
                 }
             }
             .sheet(item: $prompt) { prompt in
@@ -78,6 +78,16 @@ struct GroupListView: View {
                     )
                 }
             }
+        }
+    }
+
+    private var signOutButton: some View {
+        Button {
+            Task { await session.signOut() }
+        } label: {
+            Text("Sign out")
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(Color.marketCanvas)
         }
     }
 
@@ -147,14 +157,16 @@ private struct GroupStall: View {
             .padding(.top, 14)
             .padding(.bottom, 10)
 
-            HStack(spacing: 8) {
-                ForEach(goods.prefix(7), id: \.self) { Text($0) }
-                Spacer(minLength: 0)
+            if !goods.isEmpty {
+                HStack(spacing: 8) {
+                    ForEach(goods.prefix(7), id: \.self) { Text($0) }
+                    Spacer(minLength: 0)
+                }
+                .font(.system(size: 26))
+                .frame(minHeight: 34)
+                .padding(.horizontal, 16)
+                .accessibilityHidden(true)
             }
-            .font(.system(size: 26))
-            .frame(minHeight: 34)
-            .padding(.horizontal, 16)
-            .accessibilityHidden(true)
 
             Color.marketWood
                 .frame(height: 14)
@@ -199,7 +211,7 @@ private struct TextPromptView: View {
                         .multilineTextAlignment(.center)
                 }
 
-                TextField(placeholder, text: $text)
+                TextField(placeholder, text: $text, prompt: .marketPrompt(placeholder))
                     .textInputAutocapitalization(isCode ? .characters : .words)
                     .autocorrectionDisabled(isCode)
                     .marketField()

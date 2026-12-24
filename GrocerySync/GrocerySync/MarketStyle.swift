@@ -85,6 +85,7 @@ struct ChunkyButtonStyle: ButtonStyle {
             .offset(y: configuration.isPressed ? drop : 0)
             .background(shape.fill(kind == .sun ? Color.marketSunEdge : Color.marketCardEdge).offset(y: drop))
             .padding(.bottom, drop)
+            .compositingGroup()
             .opacity(isEnabled ? 1 : 0.55)
             .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
             .contentShape(Rectangle())
@@ -151,6 +152,21 @@ extension View {
             .toolbarBackground(Color.marketWood, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
+    }
+}
+
+/// Dark wood in both color schemes, so signs and counters match the navigation bar.
+struct WoodPanel: View {
+    var body: some View {
+        Color.marketWood
+            .environment(\.colorScheme, .dark)
+    }
+}
+
+extension Text {
+    /// Field placeholders dark enough to read; the system's are too faint on these colors.
+    static func marketPrompt(_ text: String) -> Text {
+        Text(text).foregroundStyle(Color.marketInkSoft)
     }
 }
 
