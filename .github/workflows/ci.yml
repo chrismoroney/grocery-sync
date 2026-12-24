@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main, 'claude/**']
+    branches: [main]
 
 permissions:
   contents: read
@@ -36,12 +36,6 @@ jobs:
         with:
           name: screenshots
           path: /tmp/screenshots
-      - name: Print small screenshots
-        run: |
-          for f in /tmp/screenshots/*.png; do
-            sips -Z 1100 -s format jpeg -s formatOptions 65 "$f" --out /tmp/small.jpg >/dev/null
-            echo "SHOT $(basename "$f" .png) $(base64 -i /tmp/small.jpg | tr -d '\n')"
-          done
 
   backend:
     runs-on: ubuntu-latest
