@@ -1,0 +1,86 @@
+//
+//  ScreenshotTests.swift
+//  GrocerySyncTests
+//
+//  Saves pictures of the main screens when SCREENSHOT_DIR is set, as it is in CI.
+//
+
+import SwiftUI
+import Testing
+import UIKit
+@testable import GrocerySync
+
+@MainActor
+@Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["SCREENSHOT_DIR"] != nil))
+struct ScreenshotTests {
+    private let you = UUID(uuidString: "11111111-1111-4111-8111-111111111111")!
+    private let mom = UUID(uuidString: "22222222-2222-4222-8222-222222222225")!
+    private let sam = UUID(uuidString: "33333333-3333-4333-8333-333333333337")!
+
+    private func group(_ name: String, id: String, shopper: UUID?, items: [(String, UUID, Bool)]) -> GroceryGroup {
+        let id = UUID(uuidString: id)!
+        let start = Date().addingTimeInterval(-600)
+        return GroceryGroup(
+            id: id, name: name, inviteCode: "PEAR2345", shopperId: shopper,
+            shoppingStartedAt: shopper == nil ? nil : start,
+            members: [(you, "Chris"), (mom, "Mom"), (sam, "Sam")].map {
+                GroupMember(userId: $0.0, profile: .init(name: $0.1))
+            },
+            items: items.enumerated().map { index, item in
+                GroceryItem(
+                    id: UUID(), groupId: id, name: item.0, isChecked: item.2, createdBy: item.1,
+                    // The last one arrives mid-trip.
+                    createdAt: start.addingTimeInterval(index == items.count - 1 ? 60 : Double(index) - 100)
+                )
+            }
+        )
+    }
+
+    private var family: GroceryGroup {
+        group("Moroney Family", id: "A0000000-0000-4000-8000-000000000001", shopper: you, items: [
+            ("Milk", you, true), ("Sourdough bread", mom, true), ("Strawberries", you, false),
+            ("Eggs", mom, false), ("Coffee", you, false), ("Ice cream", sam, false)
+        ])
+    }
+
+    private var store: GroceryStore {
+        GroceryStore(previewing: [
+            family,
+            group("Beach House", id: "A0000000-0000-4000-8000-000000000002", shopper: mom, items: [
+                ("Watermelon", sam, false), ("Hot dogs", mom, false), ("Lemonade", you, false), ("Sunscreen", mom, false)
+            ]),
+            group("Book Club", id: "A0000000-0000-4000-8000-000000000003", shopper: nil, items: [])
+        ], as: you)
+    }
+
+    @Test(arguments: [UIUserInterfaceStyle.light, .dark])
+    func screens(style: UIUserInterfaceStyle) async throws {
+        let empty = GroceryStore(previewing: [], as: you)
+        try await save("sign-in", style, AuthView())
+        try await save("market", style, GroupListView().environmentObject(store))
+        try await save("empty-market", style, GroupListView().environmentObject(empty))
+        try await save("list", style, NavigationStack {
+            GroupDetailView(groupId: family.id)
+        }.environmentObject(store))
+    }
+
+    private func save(_ name: String, _ style: UIUserInterfaceStyle, _ view: some View) async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.overrideUserInterfaceStyle = style
+        window.rootViewController = UIHostingController(
+            rootView: view.environmentObject(SessionStore()).fontDesign(.rounded)
+        )
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        try await Task.sleep(for: .seconds(1.5))
+
+        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        let directory = try #require(ProcessInfo.processInfo.environment["SCREENSHOT_DIR"])
+        try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+        let file = "\(name)-\(style == .dark ? "dark" : "light").png"
+        try #require(image.pngData()).write(to: URL(filePath: directory).appending(path: file))
+    }
+}

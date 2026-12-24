@@ -18,17 +18,26 @@ struct AuthView: View {
     @State private var isLoading = false
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 16) {
-                Text(isSignUp ? "Create an account" : "Welcome back")
-                    .font(.title2)
-                    .fontWeight(.semibold)
+        ScrollView {
+            VStack(spacing: 22) {
+                VStack(spacing: 6) {
+                    Image(.basketMascot)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 170)
+                        .accessibilityHidden(true)
+                    Text("GrocerySync")
+                        .font(.largeTitle.weight(.black))
+                    Text(isSignUp ? "Set up your spot at the market" : "Welcome back to the market")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(Color.marketInkSoft)
+                }
 
                 VStack(spacing: 12) {
                     if isSignUp {
                         TextField("Your name", text: $name)
                             .textContentType(.givenName)
-                            .textFieldStyle(.roundedBorder)
+                            .marketField()
                     }
 
                     TextField("Email", text: $email)
@@ -36,23 +45,23 @@ struct AuthView: View {
                         .autocorrectionDisabled()
                         .textContentType(.emailAddress)
                         .keyboardType(.emailAddress)
-                        .textFieldStyle(.roundedBorder)
+                        .marketField()
 
                     SecureField("Password", text: $password)
                         .textContentType(isSignUp ? .newPassword : .password)
-                        .textFieldStyle(.roundedBorder)
+                        .marketField()
                 }
 
                 if let errorMessage {
                     Text(errorMessage)
-                        .foregroundStyle(.red)
-                        .font(.footnote)
+                        .foregroundStyle(Color.marketTomato)
+                        .font(.footnote.weight(.semibold))
                         .multilineTextAlignment(.center)
                 }
 
                 if let notice {
                     Text(notice)
-                        .font(.footnote)
+                        .font(.footnote.weight(.semibold))
                         .multilineTextAlignment(.center)
                 }
 
@@ -61,14 +70,16 @@ struct AuthView: View {
                         await submit()
                     }
                 } label: {
-                    if isLoading {
-                        ProgressView()
-                    } else {
-                        Text(isSignUp ? "Sign up" : "Sign in")
-                            .frame(maxWidth: .infinity)
+                    Group {
+                        if isLoading {
+                            ProgressView()
+                        } else {
+                            Text(isSignUp ? "Sign up" : "Sign in")
+                        }
                     }
+                    .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(ChunkyButtonStyle())
                 .disabled(isLoading || email.isEmpty || password.isEmpty || (isSignUp && trimmedName.isEmpty))
 
                 Button {
@@ -77,12 +88,24 @@ struct AuthView: View {
                     notice = nil
                 } label: {
                     Text(isSignUp ? "Already have an account? Sign in" : "Need an account? Sign up")
-                        .font(.footnote)
+                        .font(.subheadline.weight(.bold))
                 }
             }
-            .padding()
-            .navigationTitle("GrocerySync")
+            .foregroundStyle(Color.marketInk)
+            .frame(maxWidth: 420)
+            .padding(24)
+            .frame(maxWidth: .infinity)
         }
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            Awning()
+                .frame(height: 64)
+                .background(alignment: .top) {
+                    // Carries the awning up behind the status bar.
+                    Color.marketWood.frame(height: 8).ignoresSafeArea(edges: .top)
+                }
+        }
+        .background(Color.marketSky.ignoresSafeArea())
     }
 
     private var trimmedName: String {

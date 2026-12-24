@@ -18,10 +18,11 @@ struct RootView: View {
             } else if session.isReady {
                 AuthView()
             } else {
-                ProgressView()
+                Color.marketSky.ignoresSafeArea()
             }
         }
         .environmentObject(session)
+        .fontDesign(.rounded)
         .task { await session.run() }
     }
 }
