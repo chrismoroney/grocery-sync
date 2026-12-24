@@ -70,4 +70,12 @@ struct GrocerySyncTests {
         #expect(!GroceryStore.isPermanent(PostgrestError(code: "PGRST301", message: "expired")))
         #expect(!GroceryStore.isPermanent(PostgrestError(message: "gateway timeout")))
     }
+
+    @Test(arguments: [
+        ("Milk", "🥛"), ("2 dozen eggs", "🥚"), ("Eggplant", "🍆"), ("Peanut butter", "🥜"), ("Tomatoes", "🍅"),
+        ("Strawberries", "🍓"), ("Ice cream", "🍦"), ("Cookies", "🍪"), ("Peaches", "🍑"), ("Surprise me", "🛍️")
+    ])
+    func itemsGetFittingStickers(name: String, emoji: String) {
+        #expect(GroceryEmoji.emoji(for: name) == emoji)
+    }
 }

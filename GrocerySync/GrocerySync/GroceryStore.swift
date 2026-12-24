@@ -42,6 +42,17 @@ final class GroceryStore: ObservableObject {
         }
     }
 
+    #if DEBUG
+    /// A store with made-up groups, for previews and screenshots.
+    init(previewing groups: [GroceryGroup], as userId: UUID) {
+        self.userId = userId
+        fileURL = .temporaryDirectory.appending(path: "preview-\(UUID().uuidString).json")
+        state.serverGroups = groups
+        hasLoaded = true
+        refreshGroups()
+    }
+    #endif
+
     // MARK: - Changes to the list
 
     func addItem(named name: String, to groupId: UUID) {

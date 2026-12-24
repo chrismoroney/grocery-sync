@@ -15,7 +15,7 @@ struct GroupDetailView: View {
         if let group = store.groups.first(where: { $0.id == groupId }) {
             GroceryListView(group: group)
         } else {
-            ContentUnavailableView("This group isn't available", systemImage: "cart")
+            ContentUnavailableView("This stall isn't available", systemImage: "cart")
         }
     }
 }
@@ -25,123 +25,255 @@ private struct GroceryListView: View {
     let group: GroceryGroup
 
     @State private var newItemName = ""
+    @State private var isCelebrating = false
     @FocusState private var isAddFieldFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var shopper: UUID? { group.activeShopper() }
     private var isShopping: Bool { shopper == store.userId }
     private var toGet: [GroceryItem] { group.items.filter { !$0.isChecked } }
-    private var inCart: [GroceryItem] { group.items.filter(\.isChecked) }
+    private var inBasket: [GroceryItem] { group.items.filter(\.isChecked) }
 
     var body: some View {
         let newItemIds = group.newItemIds()
 
         List {
-            SyncProblemRow()
-            shoppingSection
+            Group {
+                SyncProblemRow()
+                shoppingCard
 
-            Section("To get") {
-                HStack {
-                    TextField("Add item", text: $newItemName)
-                        .focused($isAddFieldFocused)
-                        .submitLabel(.done)
-                        .onSubmit(addItem)
-                    Button("Add", action: addItem)
-                        .disabled(trimmedName.isEmpty)
+                if !group.items.isEmpty {
+                    BasketProgress(done: inBasket.count, total: group.items.count)
                 }
 
                 if toGet.isEmpty {
-                    Text(inCart.isEmpty ? "Nothing on the list yet." : "Got everything!")
-                        .foregroundStyle(.secondary)
-                }
-
-                ForEach(toGet) { row(for: $0, isNew: newItemIds.contains($0.id)) }
-                    .onDelete { offsets in store.delete(offsets.map { toGet[$0] }, from: group.id) }
-            }
-
-            if !inCart.isEmpty {
-                Section {
-                    ForEach(inCart) { row(for: $0, isNew: newItemIds.contains($0.id)) }
-                        .onDelete { offsets in store.delete(offsets.map { inCart[$0] }, from: group.id) }
-                    Button("Clear checked items", role: .destructive) { store.delete(inCart, from: group.id) }
-                } header: {
-                    Text("In the cart")
+                    emptyShelf
                 }
             }
+            .marketRow()
 
-            Section {
-                ShareLink(item: "Join \"\(group.name)\" on GrocerySync with this code: \(group.inviteCode)") {
-                    Label("Share invite code", systemImage: "person.badge.plus")
+            ForEach(toGet) { row(for: $0, isNew: newItemIds.contains($0.id)) }
+                .onDelete { offsets in store.delete(offsets.map { toGet[$0] }, from: group.id) }
+                .marketRow()
+
+            if !inBasket.isEmpty {
+                HStack {
+                    Text("In the basket")
+                        .font(.headline.weight(.heavy))
+                        .foregroundStyle(Color.marketInk)
+                    Spacer()
+                    Button("Empty basket") { store.delete(inBasket, from: group.id) }
+                        .buttonStyle(.borderless)
+                        .font(.subheadline.weight(.bold))
                 }
-            } header: {
-                Text("Invite")
-            } footer: {
-                Text("Code: \(group.inviteCode). In this group: \(group.members.map(\.profile.name).sorted().formatted()).")
+                .padding(.top, 10)
+                .marketRow()
+
+                ForEach(inBasket) { row(for: $0, isNew: false) }
+                    .onDelete { offsets in store.delete(offsets.map { inBasket[$0] }, from: group.id) }
+                    .marketRow()
+            }
+
+            villagers
+                .padding(.top, 14)
+                .marketRow()
+        }
+        .listStyle(.plain)
+        .scrollDismissesKeyboard(.interactively)
+        .animation(reduceMotion ? nil : .bouncy(duration: 0.35), value: group.items)
+        .safeAreaInset(edge: .bottom, spacing: 0) { addBar }
+        .marketScreen(title: group.name, awning: Village.awning(for: group.id))
+        .overlay {
+            if isCelebrating {
+                StickerRain(stickers: inBasket.map { GroceryEmoji.emoji(for: $0.name) })
             }
         }
-        .navigationTitle(group.name)
+        .onChange(of: toGet.count) { _, left in
+            if left == 0, !inBasket.isEmpty, !reduceMotion { isCelebrating = true }
+        }
+        .task(id: isCelebrating) {
+            guard isCelebrating else { return }
+            try? await Task.sleep(for: .seconds(2.8))
+            isCelebrating = false
+        }
+        .sensoryFeedback(.impact(weight: .light), trigger: inBasket.count)
         // Buzz the shopper's phone when someone adds to the list mid-trip.
         .sensoryFeedback(trigger: newItemIds) { old, new in
             isShopping && !new.subtracting(old).isEmpty ? .success : nil
         }
     }
 
-    private var shoppingSection: some View {
-        Section {
-            if let shopper, !isShopping {
-                Label {
-                    VStack(alignment: .leading) {
-                        Text("\(group.memberName(shopper) ?? "Someone") is at the store")
-                            .font(.headline)
-                        Text("Add anything you need now.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                } icon: {
-                    Image(systemName: "cart.fill")
-                        .foregroundStyle(.green)
-                }
-            } else if isShopping {
-                Label("You're at the store", systemImage: "cart.fill")
-                    .font(.headline)
-                Button("I'm done shopping") {
-                    store.endTrip(in: group.id)
-                }
+    private var shoppingCard: some View {
+        HStack(spacing: 12) {
+            if let shopper {
+                VillagerBadge(userId: shopper)
             } else {
-                Button {
-                    store.startTrip(in: group.id)
-                } label: {
-                    Label("I'm at the store", systemImage: "cart")
-                }
+                Text("🛒")
+                    .font(.system(size: 30))
+                    .accessibilityHidden(true)
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(shoppingTitle)
+                    .font(.headline.weight(.heavy))
+                    .foregroundStyle(Color.marketInk)
+                Text(shoppingHint)
+                    .font(.footnote)
+                    .foregroundStyle(Color.marketInkSoft)
+            }
+            Spacer(minLength: 0)
+
+            if isShopping {
+                Button("Done") { store.endTrip(in: group.id) }
+                    .buttonStyle(ChunkyButtonStyle())
+            } else if shopper == nil {
+                Button("I'm here") { store.startTrip(in: group.id) }
+                    .buttonStyle(ChunkyButtonStyle())
+                    .accessibilityLabel("I'm at the store")
             }
         }
+        .padding(14)
+        .marketCard()
+    }
+
+    private var shoppingTitle: String {
+        guard let shopper else { return "At the store?" }
+        return isShopping ? "You're at the store" : "\(group.memberName(shopper) ?? "Someone") is at the store"
+    }
+
+    private var shoppingHint: String {
+        guard shopper != nil else { return "Let everyone know so they can add things." }
+        return isShopping ? "New things will pop up as people add them." : "Quick, add anything you need!"
+    }
+
+    private var emptyShelf: some View {
+        VStack(spacing: 8) {
+            Image(.basketMascot)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 130)
+                .accessibilityHidden(true)
+            Text(inBasket.isEmpty ? "The shelves are bare" : "Got everything!")
+                .font(.title3.weight(.heavy))
+                .foregroundStyle(Color.marketInk)
+            Text(inBasket.isEmpty ? "Add the first thing you need below." : "Nice shopping. Time to head home.")
+                .font(.subheadline)
+                .foregroundStyle(Color.marketInkSoft)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 14)
     }
 
     private func row(for item: GroceryItem, isNew: Bool) -> some View {
         Button {
             store.toggle(item)
         } label: {
-            HStack {
-                Image(systemName: item.isChecked ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(item.isChecked ? .green : .secondary)
-                VStack(alignment: .leading) {
+            HStack(spacing: 12) {
+                Text(GroceryEmoji.emoji(for: item.name))
+                    .font(.system(size: 28))
+                    .frame(width: 46, height: 46)
+                    .background(Color.marketSky, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .rotationEffect(.degrees(item.isChecked ? -8 : 0))
+                    .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 1) {
                     Text(item.name)
+                        .font(.body.weight(.bold))
                         .strikethrough(item.isChecked)
+                        .foregroundStyle(item.isChecked ? Color.marketInkSoft : Color.marketInk)
                     if item.createdBy != store.userId, let addedBy = group.memberName(item.createdBy) {
-                        Text("Added by \(addedBy)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        Text("\(Village.animal(for: item.createdBy)) \(addedBy)")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color.marketInkSoft)
+                            .accessibilityLabel("Added by \(addedBy)")
                     }
                 }
-                Spacer()
+                Spacer(minLength: 0)
+
                 if isNew {
-                    Text("New")
-                        .font(.caption.bold())
-                        .foregroundStyle(.orange)
+                    Text("New!")
+                        .font(.caption.weight(.heavy))
+                        .foregroundStyle(Color.marketOnSun)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(Color.marketSun, in: Capsule())
+                        .rotationEffect(.degrees(-6))
                 }
+
+                Image(systemName: item.isChecked ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 28, weight: .semibold))
+                    .foregroundStyle(item.isChecked ? Color.marketLeaf : Color.marketCardEdge)
+                    .contentTransition(.symbolEffect(.replace))
+                    .accessibilityHidden(true)
             }
+            .padding(.leading, 10)
+            .padding(.trailing, 14)
+            .padding(.vertical, 9)
+            .marketCard()
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SquishButtonStyle())
+        .accessibilityAddTraits(item.isChecked ? .isSelected : [])
+    }
+
+    private var villagers: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Villagers")
+                .font(.headline.weight(.heavy))
+                .foregroundStyle(Color.marketInk)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 14) {
+                    ForEach(group.members, id: \.userId) { member in
+                        VStack(spacing: 4) {
+                            VillagerBadge(userId: member.userId, size: 52)
+                            Text(member.userId == store.userId ? "You" : member.profile.name)
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(Color.marketInk)
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: 84)
+                    }
+                }
+            }
+
+            HStack {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Invite code")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.marketInkSoft)
+                    Text(group.inviteCode)
+                        .font(.system(.title3, design: .monospaced, weight: .heavy))
+                        .foregroundStyle(Color.marketInk)
+                        .textSelection(.enabled)
+                }
+                Spacer()
+                ShareLink(item: "Join \"\(group.name)\" on GrocerySync with this code: \(group.inviteCode)") {
+                    Text("Invite")
+                }
+                .buttonStyle(ChunkyButtonStyle())
+            }
+        }
+        .padding(16)
+        .marketCard()
+    }
+
+    /// Stays within thumb's reach while the list scrolls.
+    private var addBar: some View {
+        HStack(spacing: 10) {
+            TextField("What do we need?", text: $newItemName)
+                .focused($isAddFieldFocused)
+                .submitLabel(.done)
+                .onSubmit(addItem)
+                .marketField()
+            Button("Add", action: addItem)
+                .buttonStyle(ChunkyButtonStyle())
+                .disabled(trimmedName.isEmpty)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+        .padding(.bottom, 8)
+        .background(Color.marketWood.ignoresSafeArea(edges: .bottom))
     }
 
     private var trimmedName: String {
@@ -157,6 +289,42 @@ private struct GroceryListView: View {
     }
 }
 
+/// A little basket that travels along as the basket fills up.
+private struct BasketProgress: View {
+    let done: Int
+    let total: Int
+
+    var body: some View {
+        HStack(spacing: 10) {
+            GeometryReader { track in
+                let cart: CGFloat = 30
+                let travel = (track.size.width - cart) * CGFloat(done) / CGFloat(max(total, 1))
+
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(Color.marketCard)
+                    Capsule()
+                        .fill(Color.marketLeaf)
+                        .frame(width: travel + cart)
+                    Text("🧺")
+                        .font(.system(size: 22))
+                        .frame(width: cart)
+                        .offset(x: travel, y: -3)
+                }
+            }
+            .frame(height: 18)
+
+            Text("\(done) of \(total)")
+                .font(.subheadline.weight(.heavy))
+                .monospacedDigit()
+                .foregroundStyle(Color.marketInk)
+        }
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(done) of \(total) in the basket")
+    }
+}
+
 /// Says so when the list on screen may be out of date.
 struct SyncProblemRow: View {
     @EnvironmentObject private var store: GroceryStore
@@ -164,8 +332,8 @@ struct SyncProblemRow: View {
     var body: some View {
         if let problem = store.syncProblem {
             Label(problem, systemImage: "wifi.exclamationmark")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Color.marketInkSoft)
         }
     }
 }
