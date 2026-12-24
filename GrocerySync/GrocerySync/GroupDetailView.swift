@@ -273,7 +273,7 @@ private struct GroceryListView: View {
         .padding(.horizontal, 16)
         .padding(.top, 12)
         .padding(.bottom, 8)
-        .background(WoodPanel().ignoresSafeArea(edges: .bottom))
+        .background(Color.marketWood.ignoresSafeArea(edges: .bottom))
     }
 
     private var trimmedName: String {

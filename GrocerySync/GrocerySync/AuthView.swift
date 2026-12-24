@@ -99,9 +99,9 @@ struct AuthView: View {
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
-                WoodPanel()
+                Color.marketWood
                     .frame(height: 10)
-                    .background(WoodPanel().ignoresSafeArea(edges: .top))
+                    .background(Color.marketWood.ignoresSafeArea(edges: .top))
                 Awning()
                     .frame(height: 56)
             }

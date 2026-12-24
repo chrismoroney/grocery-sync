@@ -151,15 +151,6 @@ extension View {
             }
             .toolbarBackground(Color.marketWood, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
-            .toolbarColorScheme(.dark, for: .navigationBar)
-    }
-}
-
-/// Dark wood in both color schemes, so signs and counters match the navigation bar.
-struct WoodPanel: View {
-    var body: some View {
-        Color.marketWood
-            .environment(\.colorScheme, .dark)
     }
 }
 
