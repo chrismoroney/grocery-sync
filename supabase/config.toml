@@ -1,0 +1,9 @@
+# Local development and CI only. Hosted settings live in the Supabase dashboard.
+project_id = "grocery-sync"
+
+[db]
+major_version = 17
+
+[auth.email]
+enable_signup = true
+enable_confirmations = false

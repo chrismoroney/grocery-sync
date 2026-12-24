@@ -1,1 +1,41 @@
 # grocery-sync
+
+A shared grocery list for a family or group. When someone is at the store they tap
+**I'm at the store**; everyone else sees that and can add items, which show up on the
+shopper's list right away.
+
+iOS app in SwiftUI. Accounts, data and live updates run on
+[Supabase](https://supabase.com/dashboard/project/igdtvnadlqvxbvflmbuw).
+
+## How it fits together
+
+- `GrocerySync/` is the app. `GroceryStore` keeps the lists: changes show immediately, are
+  saved on the phone, and are sent when there's a connection.
+- `supabase/migrations/` is the database, including the rules for who can see what.
+- People join a group with its invite code. Anyone in the group can share it.
+
+## One-time Supabase setting
+
+In **Authentication → Sign In / Providers → Email**, turn off **Confirm email**. Supabase's
+built-in email service only delivers to the project's own team, so family members would
+never get a confirmation email.
+
+## Run it on an iPhone
+
+You need a Mac with Xcode 26 and an iPhone on iOS 17 or later.
+
+1. Open `GrocerySync/GrocerySync.xcodeproj` and let it finish fetching packages.
+2. Select the **GrocerySync** target → **Signing & Capabilities** and choose your Apple ID under **Team**.
+3. Connect the iPhone by cable, tap **Trust**, and turn on **Settings → Privacy & Security → Developer Mode**.
+4. Choose the iPhone at the top of the Xcode window and press **Run** (⌘R).
+5. If iOS blocks the app, trust your certificate in **Settings → General → VPN & Device Management**.
+
+With a free Apple ID the app stops opening after 7 days until you press Run again. Sharing
+it through TestFlight needs a paid Apple Developer Program membership.
+
+## Tests
+
+- App: ⌘U in Xcode.
+- Backend (needs Docker and Node): in `supabase/tests`, run `npm install`, `npm start`, `npm test`.
+
+Both also run on every pull request.
