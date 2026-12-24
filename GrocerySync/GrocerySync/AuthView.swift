@@ -35,19 +35,19 @@ struct AuthView: View {
 
                 VStack(spacing: 12) {
                     if isSignUp {
-                        TextField("Your name", text: $name)
+                        TextField("Your name", text: $name, prompt: .marketPrompt("Your name"))
                             .textContentType(.givenName)
                             .marketField()
                     }
 
-                    TextField("Email", text: $email)
+                    TextField("Email", text: $email, prompt: .marketPrompt("Email"))
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .textContentType(.emailAddress)
                         .keyboardType(.emailAddress)
                         .marketField()
 
-                    SecureField("Password", text: $password)
+                    SecureField("Password", text: $password, prompt: .marketPrompt("Password"))
                         .textContentType(isSignUp ? .newPassword : .password)
                         .marketField()
                 }
@@ -98,12 +98,13 @@ struct AuthView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .top, spacing: 0) {
-            Awning()
-                .frame(height: 64)
-                .background(alignment: .top) {
-                    // Carries the awning up behind the status bar.
-                    Color.marketWood.frame(height: 8).ignoresSafeArea(edges: .top)
-                }
+            VStack(spacing: 0) {
+                Color.marketWood
+                    .frame(height: 10)
+                    .background(Color.marketWood.ignoresSafeArea(edges: .top))
+                Awning()
+                    .frame(height: 56)
+            }
         }
         .background(Color.marketSky.ignoresSafeArea())
     }
