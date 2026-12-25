@@ -97,53 +97,92 @@ private struct GroceryListView: View {
             isCelebrating = false
         }
         .sensoryFeedback(.impact(weight: .light), trigger: inBasket.count)
+        // Buzz everyone else's when the bell rings.
+        .sensoryFeedback(trigger: group.lastCallAt) { _, rang in
+            rang != nil && !isShopping ? .warning : nil
+        }
         // Buzz the shopper's phone when someone adds to the list mid-trip.
         .sensoryFeedback(trigger: newItemIds) { old, new in
             isShopping && !new.subtracting(old).isEmpty ? .success : nil
         }
     }
 
-    private var shoppingCard: some View {
-        HStack(spacing: 12) {
-            if let shopper {
-                VillagerBadge(userId: shopper)
-            } else {
-                Text("🛒")
-                    .font(.system(size: 30))
-                    .accessibilityHidden(true)
+    @ViewBuilder private var shoppingCard: some View {
+        if let lastCallAt = group.lastCallAt {
+            // Notices when the countdown runs out.
+            TimelineView(.periodic(from: lastCallAt, by: 1)) { _ in
+                shoppingCard(lastCall: group.lastCall())
+            }
+        } else {
+            shoppingCard(lastCall: nil)
+        }
+    }
+
+    private func shoppingCard(lastCall: GroceryGroup.LastCall?) -> some View {
+        VStack(spacing: 12) {
+            HStack(spacing: 12) {
+                if let shopper {
+                    VillagerBadge(userId: shopper)
+                } else {
+                    Text("🛒")
+                        .font(.system(size: 30))
+                        .accessibilityHidden(true)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(shoppingTitle(lastCall))
+                        .font(.headline.weight(.heavy))
+                        .foregroundStyle(Color.marketInk)
+                    Text(shoppingHint(lastCall))
+                        .font(.footnote)
+                        .foregroundStyle(Color.marketInkSoft)
+                }
+                Spacer(minLength: 0)
+
+                if isShopping {
+                    Button("Done") { store.endTrip(in: group.id) }
+                        .buttonStyle(ChunkyButtonStyle())
+                } else if shopper == nil {
+                    Button("I'm here") { store.startTrip(in: group.id) }
+                        .buttonStyle(ChunkyButtonStyle())
+                        .accessibilityLabel("I'm at the store")
+                }
             }
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(shoppingTitle)
-                    .font(.headline.weight(.heavy))
-                    .foregroundStyle(Color.marketInk)
-                Text(shoppingHint)
-                    .font(.footnote)
-                    .foregroundStyle(Color.marketInkSoft)
-            }
-            Spacer(minLength: 0)
-
-            if isShopping {
-                Button("Done") { store.endTrip(in: group.id) }
-                    .buttonStyle(ChunkyButtonStyle())
-            } else if shopper == nil {
-                Button("I'm here") { store.startTrip(in: group.id) }
-                    .buttonStyle(ChunkyButtonStyle())
-                    .accessibilityLabel("I'm at the store")
+            if case .ringing(let end) = lastCall {
+                LastCallCountdown(end: end)
+            } else if isShopping, lastCall == nil {
+                Button {
+                    store.ringLastCall(in: group.id)
+                } label: {
+                    Text("🔔 Ring last call").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(ChunkyButtonStyle(kind: .mint))
+                .accessibilityLabel("Ring last call")
+                .accessibilityHint("Gives everyone five minutes to add anything else.")
             }
         }
         .padding(14)
         .marketCard()
     }
 
-    private var shoppingTitle: String {
+    private func shoppingTitle(_ lastCall: GroceryGroup.LastCall?) -> String {
         guard let shopper else { return "At the store?" }
-        return isShopping ? "You're at the store" : "\(group.memberName(shopper) ?? "Someone") is at the store"
+        let name = group.memberName(shopper) ?? "Someone"
+        switch lastCall {
+        case .ringing: return isShopping ? "Last call!" : "Last call from \(name)!"
+        case .over: return isShopping ? "Last call is over" : "\(name) is checking out"
+        case nil: return isShopping ? "You're at the store" : "\(name) is at the store"
+        }
     }
 
-    private var shoppingHint: String {
+    private func shoppingHint(_ lastCall: GroceryGroup.LastCall?) -> String {
         guard shopper != nil else { return "Let everyone know so they can add things." }
-        return isShopping ? "New things will pop up as people add them." : "Quick, add anything you need!"
+        switch lastCall {
+        case .ringing: return isShopping ? "Hang on for any final requests." : "Add anything you need before time's up."
+        case .over: return isShopping ? "Time to check out!" : "New things may have to wait for next time."
+        case nil: return isShopping ? "New things will pop up as people add them." : "Quick, add anything you need!"
+        }
     }
 
     private var emptyShelf: some View {
@@ -322,6 +361,36 @@ private struct BasketProgress: View {
         .padding(.vertical, 8)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(done) of \(total) in the basket")
+    }
+}
+
+/// A swinging bell and the time left to add things.
+private struct LastCallCountdown: View {
+    let end: Date
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text("🔔")
+                .font(.system(size: 26))
+                .phaseAnimator([-14.0, 14.0]) { bell, angle in
+                    bell.rotationEffect(.degrees(reduceMotion ? 0 : angle), anchor: .top)
+                } animation: { _ in
+                    .easeInOut(duration: 0.35)
+                }
+                .accessibilityHidden(true)
+            Text(timerInterval: end.addingTimeInterval(-GroceryGroup.lastCallDuration)...end, countsDown: true)
+                .font(.title2.weight(.black))
+                .monospacedDigit()
+            Text("left to add things")
+                .font(.subheadline.weight(.bold))
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(Color.marketOnSun)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(Color.marketSun, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 }
 

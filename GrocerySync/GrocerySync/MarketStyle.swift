@@ -66,10 +66,25 @@ struct VillagerBadge: View {
 
 /// A button with a thick edge that squishes down when pressed.
 struct ChunkyButtonStyle: ButtonStyle {
-    enum Kind { case sun, card }
+    enum Kind {
+        /// The main action.
+        case sun
+        /// A second choice on the background.
+        case card
+        /// A second choice on a card, where `card` would blend in.
+        case mint
+    }
 
     var kind: Kind = .sun
     @Environment(\.isEnabled) private var isEnabled
+
+    private var face: Color {
+        switch kind {
+        case .sun: .marketSun
+        case .card: .marketCard
+        case .mint: .marketSky
+        }
+    }
 
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -81,7 +96,7 @@ struct ChunkyButtonStyle: ButtonStyle {
             .padding(.horizontal, 18)
             .padding(.vertical, 10)
             .frame(minHeight: 46)
-            .background(kind == .sun ? Color.marketSun : Color.marketCard, in: shape)
+            .background(face, in: shape)
             .offset(y: configuration.isPressed ? drop : 0)
             .background(shape.fill(kind == .sun ? Color.marketSunEdge : Color.marketCardEdge).offset(y: drop))
             .padding(.bottom, drop)

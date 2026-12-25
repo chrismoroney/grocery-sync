@@ -10,7 +10,7 @@ import Foundation
 nonisolated struct GroceryGroup: Codable, Identifiable, Equatable, Sendable {
     /// The columns to request so the response decodes into this type.
     static let columns = """
-        id,name,invite_code,shopper_id,shopping_started_at,\
+        id,name,invite_code,shopper_id,shopping_started_at,last_call_at,\
         group_members(user_id,profiles(name)),\
         items(id,group_id,name,is_checked,created_by,created_at)
         """
@@ -18,11 +18,14 @@ nonisolated struct GroceryGroup: Codable, Identifiable, Equatable, Sendable {
     /// A trip nobody ended stops counting after this long.
     static let maximumTripDuration: TimeInterval = 4 * 60 * 60
 
+    static let lastCallDuration: TimeInterval = 5 * 60
+
     var id: UUID
     var name: String
     var inviteCode: String
     var shopperId: UUID?
     var shoppingStartedAt: Date?
+    var lastCallAt: Date?
     var members: [GroupMember]
     var items: [GroceryItem]
 
@@ -31,6 +34,7 @@ nonisolated struct GroceryGroup: Codable, Identifiable, Equatable, Sendable {
         case inviteCode = "invite_code"
         case shopperId = "shopper_id"
         case shoppingStartedAt = "shopping_started_at"
+        case lastCallAt = "last_call_at"
         case members = "group_members"
     }
 
@@ -40,6 +44,18 @@ nonisolated struct GroceryGroup: Codable, Identifiable, Equatable, Sendable {
               date.timeIntervalSince(shoppingStartedAt) < Self.maximumTripDuration
         else { return nil }
         return shopperId
+    }
+
+    nonisolated enum LastCall: Equatable, Sendable {
+        case ringing(until: Date)
+        case over
+    }
+
+    /// Whether the shopper has rung the bell on this trip.
+    func lastCall(at date: Date = Date()) -> LastCall? {
+        guard let lastCallAt, activeShopper(at: date) != nil else { return nil }
+        let end = lastCallAt.addingTimeInterval(Self.lastCallDuration)
+        return date < end ? .ringing(until: end) : .over
     }
 
     /// Things other people added after the current trip began.
@@ -93,6 +109,7 @@ nonisolated struct PendingChange: Codable, Equatable, Sendable {
         case setChecked(itemId: UUID, isChecked: Bool)
         case delete(itemIds: [UUID])
         case startTrip(userId: UUID, at: Date)
+        case ringLastCall(at: Date)
         case endTrip
     }
 
@@ -116,9 +133,13 @@ nonisolated struct PendingChange: Codable, Equatable, Sendable {
         case .startTrip(let userId, let date):
             groups[index].shopperId = userId
             groups[index].shoppingStartedAt = date
+            groups[index].lastCallAt = nil
+        case .ringLastCall(let date):
+            groups[index].lastCallAt = date
         case .endTrip:
             groups[index].shopperId = nil
             groups[index].shoppingStartedAt = nil
+            groups[index].lastCallAt = nil
         }
     }
 }

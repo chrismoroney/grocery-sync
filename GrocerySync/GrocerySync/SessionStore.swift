@@ -35,6 +35,7 @@ final class SessionStore: ObservableObject {
     }
 
     func signOut() async {
+        await PushNotifications.shared.forgetThisPhone()
         // This phone is signed out even if the server can't be reached.
         try? await Backend.client.auth.signOut(scope: .local)
     }

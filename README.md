@@ -20,6 +20,22 @@ In **Authentication → Sign In / Providers → Email**, turn off **Confirm emai
 built-in email service only delivers to the project's own team, so family members would
 never get a confirmation email.
 
+## Turning on push notifications
+
+The app can notify the group when someone gets to the store and when they ring last call.
+Until the steps below are done, both still show inside the app while it's open. This
+needs a paid Apple Developer Program membership.
+
+1. In Xcode, select the **GrocerySync** target → **Signing & Capabilities** → **+ Capability** →
+   **Push Notifications**. (With a free account, adding this stops the app from installing.)
+2. In [Apple's developer site](https://developer.apple.com/account/resources/authkeys/list), create a key
+   with **Apple Push Notifications service (APNs)** enabled, for both sandbox and production. Download the `.p8` file.
+3. In Supabase, open **Edge Functions → Secrets** and add `APNS_KEY` (the whole contents of the
+   `.p8` file), `APNS_KEY_ID` and `APNS_TEAM_ID`. Never commit the key.
+4. Run the app on a phone and tap **Turn on** in Your Market.
+
+The messages are sent by `supabase/functions/announce`.
+
 ## Run it on an iPhone
 
 You need a Mac with Xcode 26 and an iPhone on iOS 17 or later.

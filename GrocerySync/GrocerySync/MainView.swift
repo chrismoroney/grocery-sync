@@ -19,7 +19,10 @@ struct MainView: View {
     var body: some View {
         GroupListView()
             .environmentObject(store)
-            .task { await store.run() }
+            .task {
+                PushNotifications.shared.start()
+                await store.run()
+            }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active {
                     Task { await store.sync() }
