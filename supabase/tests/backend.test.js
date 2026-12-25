@@ -1,7 +1,9 @@
 // Makes the same requests the iOS app makes, against a local Supabase (`npm start`).
 import assert from 'node:assert/strict';
 import { execSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createPrivateKey, createPublicKey, randomBytes, randomUUID, verify } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { after, before, test } from 'node:test';
 import { createClient } from '@supabase/supabase-js';
 
@@ -122,5 +124,86 @@ test('members hear about adds, checks and deletes live; outsiders cannot listen'
       await new Promise((r) => setTimeout(r, 50));
     }
     assert.equal(heard.length, index + 1);
+  }
+});
+
+test('last call belongs to the current trip and only the shopper can ring it', async () => {
+  const ring = (client) => client.from('groups').update({ last_call_at: new Date().toISOString() }).eq('id', group);
+  const lastCall = async () =>
+    (await ok(alice.from('groups').select('last_call_at').eq('id', group).single())).last_call_at;
+  const trip = (id) => ({ shopper_id: id, shopping_started_at: id && new Date().toISOString() });
+
+  await ok(ring(bob));
+  assert.equal(await lastCall(), null, 'nobody is shopping');
+  await ok(bob.from('groups').update(trip(bob.uid)).eq('id', group));
+  await refused(ring(alice));
+  await ok(ring(bob));
+  assert.notEqual(await lastCall(), null);
+  await ok(bob.from('groups').update(trip(null)).eq('id', group));
+  assert.equal(await lastCall(), null, 'ending the trip clears it');
+});
+
+test('the group is notified once, and only by the shopper', async () => {
+  const apple = [];
+  const gone = randomBytes(32).toString('hex');
+  const phone = randomBytes(32).toString('hex');
+  const server = createServer((request, response) => {
+    let body = '';
+    request.on('data', (chunk) => { body += chunk; });
+    request.on('end', () => {
+      const token = request.url.split('/').pop();
+      apple.push({ token, headers: request.headers, body: JSON.parse(body) });
+      response.writeHead(token === gone ? 410 : 200).end(token === gone ? '{"reason":"Unregistered"}' : '');
+    });
+  });
+  await new Promise((resolve) => { server.listen(54399, '0.0.0.0', resolve); });
+  const announce = async (client, kind) =>
+    ok(client.functions.invoke('announce', { body: { group_id: group, kind } }));
+
+  try {
+    const register = (client, token) => client.rpc('register_device', {
+      device_token: token, app_bundle_id: 'test.GrocerySync', sandbox: true,
+    });
+    await refused(register(mallory, 'not a token'));
+    await ok(register(mallory, phone));
+    await ok(register(alice, phone)); // Alice signs in on that phone instead
+    await ok(register(alice, gone));
+    await ok(register(bob, randomBytes(32).toString('hex')));
+    await refused(alice.from('devices').select());
+    const signedOut = createClient(env.API_URL, env.PUBLISHABLE_KEY ?? env.ANON_KEY);
+    await refused(signedOut.functions.invoke('announce', { body: { group_id: group, kind: 'trip_started' } }));
+    await refused(alice.rpc('claim_announcement', {
+      target_group: group, caller: bob.uid, announcement: 'trip_started',
+    }));
+
+    await ok(bob.from('groups')
+      .update({ shopper_id: bob.uid, shopping_started_at: new Date().toISOString() }).eq('id', group));
+    assert.deepEqual(await announce(alice, 'trip_started'), { sent: 0 });
+    assert.deepEqual(await announce(mallory, 'trip_started'), { sent: 0 });
+    assert.deepEqual(await announce(bob, 'last_call'), { sent: 0 }, 'the bell has not rung');
+    assert.deepEqual(await announce(bob, 'trip_started'), { sent: 1 });
+    assert.deepEqual(await announce(bob, 'trip_started'), { sent: 0 }, 'no repeats');
+
+    assert.deepEqual(apple.map((sent) => sent.token).sort(), [gone, phone].sort());
+    const { headers, body } = apple.find((sent) => sent.token === phone);
+    assert.equal(headers['apns-topic'], 'test.GrocerySync');
+    assert.equal(body.aps.alert.title, '🛒 Bob is at the store');
+    assert.equal(body.group_id, group);
+    const [header, claims, signature] = headers.authorization.replace('bearer ', '').split('.');
+    const pem = readFileSync(new URL('../functions/.env', import.meta.url), 'utf8')
+      .match(/APNS_KEY="(.*)"/)[1].replaceAll('\\n', '\n');
+    assert.ok(verify('sha256', Buffer.from(`${header}.${claims}`), {
+      key: createPublicKey(createPrivateKey(pem)), dsaEncoding: 'ieee-p1363',
+    }, Buffer.from(signature, 'base64url')), 'Apple can verify the signature');
+
+    apple.length = 0;
+    await ok(bob.from('groups').update({ last_call_at: new Date().toISOString() }).eq('id', group));
+    assert.deepEqual(await announce(bob, 'last_call'), { sent: 1 });
+    assert.deepEqual(apple.map((sent) => sent.token), [phone], 'the removed app is forgotten');
+    assert.equal(apple[0].body.aps.alert.title, '🔔 Last call from Bob!');
+
+    await ok(alice.rpc('unregister_device', { device_token: phone }));
+  } finally {
+    server.close();
   }
 });

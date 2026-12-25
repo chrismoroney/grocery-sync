@@ -35,6 +35,21 @@ struct GrocerySyncTests {
         #expect(group().activeShopper(at: start.addingTimeInterval(5 * 60 * 60)) == nil)
     }
 
+    @Test func lastCallRingsForFiveMinutesOfTheTrip() {
+        var groups = [group()]
+        let rungAt = start.addingTimeInterval(600)
+        func apply(_ action: PendingChange.Action) {
+            PendingChange(groupId: groups[0].id, action: action).apply(to: &groups)
+        }
+
+        #expect(groups[0].lastCall(at: rungAt) == nil)
+        apply(.ringLastCall(at: rungAt))
+        #expect(groups[0].lastCall(at: rungAt.addingTimeInterval(299)) == .ringing(until: rungAt.addingTimeInterval(300)))
+        #expect(groups[0].lastCall(at: rungAt.addingTimeInterval(301)) == .over)
+        apply(.endTrip)
+        #expect(groups[0].lastCallAt == nil)
+    }
+
     @Test func onlyOthersItemsAddedDuringTripAreNew() {
         let added = item(by: family, after: 60)
         let trip = group(items: [

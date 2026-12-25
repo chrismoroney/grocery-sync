@@ -7,3 +7,7 @@ major_version = 17
 [auth.email]
 enable_signup = true
 enable_confirmations = false
+
+[functions.announce]
+# The function checks who is calling itself.
+verify_jwt = false

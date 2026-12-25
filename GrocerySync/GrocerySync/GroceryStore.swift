@@ -74,6 +74,10 @@ final class GroceryStore: ObservableObject {
         enqueue(.startTrip(userId: userId, at: Date()), in: groupId)
     }
 
+    func ringLastCall(in groupId: UUID) {
+        enqueue(.ringLastCall(at: Date()), in: groupId)
+    }
+
     func endTrip(in groupId: UUID) {
         enqueue(.endTrip, in: groupId)
     }
@@ -201,6 +205,10 @@ final class GroceryStore: ObservableObject {
                 "shopper_id": .string(shopperId.uuidString),
                 "shopping_started_at": .string(Self.timestamp(date))
             ])
+            announce("trip_started", in: change.groupId)
+        case .ringLastCall(let date):
+            try await updateTrip(change.groupId, ["last_call_at": .string(Self.timestamp(date))])
+            announce("last_call", in: change.groupId)
         case .endTrip:
             try await updateTrip(change.groupId, ["shopper_id": .null, "shopping_started_at": .null])
         }
@@ -211,6 +219,17 @@ final class GroceryStore: ObservableObject {
             .update(values, returning: .minimal)
             .eq("id", value: groupId)
             .execute()
+    }
+
+    /// Asks the server to notify the rest of the group. It's a nicety, so a failure is
+    /// ignored rather than holding up the queue.
+    private func announce(_ kind: String, in groupId: UUID) {
+        Task {
+            try? await Backend.client.functions.invoke(
+                "announce",
+                options: FunctionInvokeOptions(body: ["group_id": groupId.uuidString.lowercased(), "kind": kind])
+            )
+        }
     }
 
     private static func timestamp(_ date: Date) -> String {

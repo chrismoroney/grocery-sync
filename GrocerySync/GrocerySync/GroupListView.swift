@@ -15,13 +15,16 @@ struct GroupListView: View {
 
     @EnvironmentObject private var session: SessionStore
     @EnvironmentObject private var store: GroceryStore
+    @ObservedObject private var push = PushNotifications.shared
     @State private var prompt: Prompt?
+    @State private var path: [UUID] = []
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 LazyVStack(spacing: 18) {
                     SyncProblemRow()
+                    if push.canOffer, !store.groups.isEmpty { notificationOffer }
 
                     if !store.hasLoaded {
                         if store.syncProblem == nil { ProgressView().padding(40) }
@@ -31,7 +34,10 @@ struct GroupListView: View {
 
                     ForEach(store.groups) { group in
                         NavigationLink(value: group.id) {
-                            GroupStall(group: group, summary: summary(of: group))
+                            // Keeps "last call" from lingering after it ends.
+                            TimelineView(.everyMinute) { _ in
+                                GroupStall(group: group, summary: summary(of: group))
+                            }
                         }
                         .buttonStyle(SquishButtonStyle())
                     }
@@ -53,6 +59,11 @@ struct GroupListView: View {
             .marketScreen(title: "Your Market")
             .navigationDestination(for: UUID.self) { GroupDetailView(groupId: $0) }
             .refreshable { await store.sync() }
+            .onChange(of: push.groupToOpen, initial: true) { _, groupId in
+                guard let groupId else { return }
+                path = [groupId]
+                push.groupToOpen = nil
+            }
             .toolbar {
                 if #available(iOS 26.0, *) {
                     // Without this, a pale glass capsule hides the cream text.
@@ -79,6 +90,24 @@ struct GroupListView: View {
                 }
             }
         }
+    }
+
+    private var notificationOffer: some View {
+        HStack(spacing: 12) {
+            Text("🔔")
+                .font(.system(size: 28))
+                .accessibilityHidden(true)
+            Text("Hear when someone's at the store")
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(Color.marketInk)
+            Spacer(minLength: 0)
+            Button("Turn on") {
+                Task { await push.turnOn() }
+            }
+            .buttonStyle(ChunkyButtonStyle())
+        }
+        .padding(14)
+        .marketCard()
     }
 
     private var signOutButton: some View {
@@ -111,6 +140,10 @@ struct GroupListView: View {
 
     private func summary(of group: GroceryGroup) -> String {
         if let shopper = group.activeShopper() {
+            if case .ringing = group.lastCall() {
+                return shopper == store.userId
+                    ? "Last call is ringing!" : "Last call from \(group.memberName(shopper) ?? "Someone")!"
+            }
             return shopper == store.userId
                 ? "You're at the store" : "\(group.memberName(shopper) ?? "Someone") is at the store"
         }

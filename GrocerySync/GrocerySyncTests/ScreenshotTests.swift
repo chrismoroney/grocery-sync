@@ -59,6 +59,13 @@ struct ScreenshotTests {
         try await save("sign-in", style, AuthView())
         try await save("market", style, GroupListView().environmentObject(store))
         try await save("empty-market", style, GroupListView().environmentObject(empty))
+        var rung = family
+        rung.lastCallAt = Date().addingTimeInterval(-40)
+        for (name, viewer) in [("last-call-shopper", you), ("last-call-family", mom)] {
+            try await save(name, style, NavigationStack {
+                GroupDetailView(groupId: rung.id)
+            }.environmentObject(GroceryStore(previewing: [rung], as: viewer)))
+        }
         // Pushed, so the back button is in the picture.
         try await save("list", style, NavigationStack(path: .constant([family.id])) {
             Color.clear.navigationDestination(for: UUID.self) { GroupDetailView(groupId: $0) }
