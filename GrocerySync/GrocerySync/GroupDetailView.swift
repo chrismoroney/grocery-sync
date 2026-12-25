@@ -157,7 +157,7 @@ private struct GroceryListView: View {
                 } label: {
                     Text("🔔 Ring last call").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(ChunkyButtonStyle(kind: .card))
+                .buttonStyle(ChunkyButtonStyle(kind: .mint))
                 .accessibilityLabel("Ring last call")
                 .accessibilityHint("Gives everyone five minutes to add anything else.")
             }
