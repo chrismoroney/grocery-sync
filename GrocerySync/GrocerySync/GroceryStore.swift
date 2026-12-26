@@ -70,6 +70,10 @@ final class GroceryStore: ObservableObject {
         enqueue(.delete(itemIds: items.map(\.id)), in: groupId)
     }
 
+    func forget(_ usual: Usual, in groupId: UUID) {
+        enqueue(.forgetUsual(key: usual.key), in: groupId)
+    }
+
     func startTrip(in groupId: UUID) {
         enqueue(.startTrip(userId: userId, at: Date()), in: groupId)
     }
@@ -130,6 +134,8 @@ final class GroceryStore: ObservableObject {
                 state.serverGroups = try await Backend.client.from("groups")
                     .select(GroceryGroup.columns)
                     .order("created_at")
+                    .order("times_bought", ascending: false, referencedTable: "usuals")
+                    .limit(GroceryGroup.maximumUsuals, referencedTable: "usuals")
                     .execute()
                     .value
                 hasLoaded = true
@@ -199,6 +205,12 @@ final class GroceryStore: ObservableObject {
             try await client.from("items")
                 .delete(returning: .minimal)
                 .in("id", values: itemIds)
+                .execute()
+        case .forgetUsual(let key):
+            try await client.from("usuals")
+                .delete(returning: .minimal)
+                .eq("group_id", value: change.groupId)
+                .eq("name_key", value: key)
                 .execute()
         case .startTrip(let shopperId, let date):
             try await updateTrip(change.groupId, [

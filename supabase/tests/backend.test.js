@@ -207,3 +207,42 @@ test('the group is notified once, and only by the shopper', async () => {
     server.close();
   }
 });
+
+test('things bought become the group\'s usuals', async () => {
+  const usuals = async (client) => (await ok(client.from('groups')
+    .select('usuals(name,name_key,times_bought,last_bought_at)').eq('id', group)
+    .order('times_bought', { referencedTable: 'usuals', ascending: false })
+    .limit(2, { referencedTable: 'usuals' }))).flatMap((g) => g.usuals.map((u) => [u.name, u.times_bought]));
+  const add = async (name, isChecked) => {
+    const item = newItem(bob, name);
+    await ok(bob.from('items').insert(item));
+    if (isChecked) await ok(alice.from('items').update({ is_checked: true }).eq('id', item.id));
+    return item.id;
+  };
+  await ok(alice.from('usuals').delete().eq('group_id', group)); // left by earlier tests
+
+  const ids = [await add('oat  milk', true), await add('Eggs', true), await add('Candles', false)];
+  assert.deepEqual(await usuals(alice), [], 'nothing has left the basket yet');
+  await ok(alice.from('items').delete().in('id', ids));
+  await ok(alice.from('items').delete().eq('id', await add('Oat Milk ', true)));
+  assert.deepEqual(await usuals(bob), [['Oat Milk', 2], ['Eggs', 1]]);
+
+  assert.deepEqual(await usuals(mallory), []);
+  assert.deepEqual(await ok(mallory.from('usuals').select()), []);
+  await ok(mallory.from('usuals').delete().eq('group_id', group));
+  await refused(bob.from('usuals').insert({ group_id: group, name_key: 'x', name: 'x' }));
+  await refused(bob.from('usuals').update({ times_bought: 99 }).eq('group_id', group));
+
+  await ok(bob.from('usuals').delete().eq('group_id', group).eq('name_key', 'oat milk'));
+  assert.deepEqual(await usuals(alice), [['Eggs', 1]]);
+});
+
+test('a group with checked items can still be deleted', async () => {
+  const admin = createClient(env.API_URL, env.SECRET_KEY ?? env.SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+  const doomed = await ok(alice.rpc('create_group', { group_name: 'Doomed' }));
+  const item = { ...newItem(alice), group_id: doomed };
+  await ok(alice.from('items').insert(item));
+  await ok(alice.from('items').update({ is_checked: true }).eq('id', item.id));
+  await ok(admin.from('groups').delete().eq('id', doomed));
+  assert.deepEqual(await ok(admin.from('usuals').select().eq('group_id', doomed)), []);
+});

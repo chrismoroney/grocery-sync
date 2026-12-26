@@ -12,6 +12,8 @@ iOS app in SwiftUI. Accounts, data and live updates run on
 - `GrocerySync/` is the app. `GroceryStore` keeps the lists: changes show immediately, are
   saved on the phone, and are sent when there's a connection.
 - `supabase/migrations/` is the database, including the rules for who can see what.
+- "The usuals" are learned by the database: each checked item counts as bought when it
+  leaves the basket.
 - People join a group with its invite code. Anyone in the group can share it.
 
 ## One-time Supabase setting
