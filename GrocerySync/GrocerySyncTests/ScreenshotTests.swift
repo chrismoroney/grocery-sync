@@ -66,13 +66,20 @@ struct ScreenshotTests {
                 GroupDetailView(groupId: rung.id)
             }.environmentObject(GroceryStore(previewing: [rung], as: viewer)))
         }
+        var stocked = family
+        stocked.usuals = ["Milk", "Bananas", "Yogurt", "Cheese", "Tortilla chips"].enumerated().map { index, name in
+            Usual(name: name, key: Usual.key(for: name), timesBought: 9 - index, lastBoughtAt: Date())
+        }
+        try await save("usuals", style, NavigationStack {
+            GroupDetailView(groupId: stocked.id)
+        }.environmentObject(GroceryStore(previewing: [stocked], as: mom)), isTyping: true)
         // Pushed, so the back button is in the picture.
         try await save("list", style, NavigationStack(path: .constant([family.id])) {
             Color.clear.navigationDestination(for: UUID.self) { GroupDetailView(groupId: $0) }
         }.environmentObject(store))
     }
 
-    private func save(_ name: String, _ style: UIUserInterfaceStyle, _ view: some View) async throws {
+    private func save(_ name: String, _ style: UIUserInterfaceStyle, _ view: some View, isTyping: Bool = false) async throws {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.overrideUserInterfaceStyle = style
@@ -82,6 +89,10 @@ struct ScreenshotTests {
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
         try await Task.sleep(for: .seconds(1.5))
+        if isTyping {
+            try #require(textField(in: window)).becomeFirstResponder()
+            try await Task.sleep(for: .seconds(1.5))
+        }
 
         let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
@@ -90,5 +101,9 @@ struct ScreenshotTests {
         try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
         let file = "\(name)-\(style == .dark ? "dark" : "light").png"
         try #require(image.pngData()).write(to: URL(filePath: directory).appending(path: file))
+    }
+
+    private func textField(in view: UIView) -> UITextField? {
+        view as? UITextField ?? view.subviews.lazy.compactMap { textField(in: $0) }.first
     }
 }

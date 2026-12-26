@@ -79,6 +79,26 @@ struct GrocerySyncTests {
         #expect(groups[0].shopperId == nil)
     }
 
+    @Test func usualsAreWhatIsMissingMostBoughtFirst() {
+        func usual(_ name: String, _ times: Int) -> Usual {
+            Usual(name: name, key: Usual.key(for: name), timesBought: times, lastBoughtAt: start)
+        }
+        var groups = [group(items: [item(by: family, after: 0)])] // Milk is already listed.
+        groups[0].usuals = [usual("Eggs", 2), usual("milk ", 9), usual("Oat Milk", 5), usual("Buttermilk", 1)]
+
+        #expect(groups[0].suggestedUsuals().map(\.name) == ["Oat Milk", "Eggs", "Buttermilk"])
+        #expect(groups[0].suggestedUsuals(limit: 1).map(\.name) == ["Oat Milk"])
+        #expect(groups[0].suggestedUsuals(matching: " MI").map(\.name) == ["Oat Milk"])
+        PendingChange(groupId: groups[0].id, action: .forgetUsual(key: "oat milk")).apply(to: &groups)
+        #expect(groups[0].suggestedUsuals().map(\.name) == ["Eggs", "Buttermilk"])
+    }
+
+    @Test func listsSavedBeforeUsualsStillLoad() throws {
+        let saved = try JSONEncoder().encode(group()) // Leaves out missing values.
+        #expect(!String(decoding: saved, as: UTF8.self).contains("usuals"))
+        #expect(try JSONDecoder().decode(GroceryGroup.self, from: saved).suggestedUsuals().isEmpty)
+    }
+
     @Test func onlyRefusedChangesAreDropped() {
         #expect(GroceryStore.isPermanent(PostgrestError(code: "23514", message: "bad name")))
         #expect(GroceryStore.isPermanent(PostgrestError(code: "42501", message: "not allowed")))

@@ -299,6 +299,63 @@ private struct GroceryListView: View {
 
     /// Stays within thumb's reach while the list scrolls.
     private var addBar: some View {
+        let usuals = isAddFieldFocused ? group.suggestedUsuals(matching: newItemName) : []
+
+        return VStack(spacing: 10) {
+            if !usuals.isEmpty { usualsShelf(usuals) }
+            addField
+        }
+        .padding(.top, 12)
+        .padding(.bottom, 8)
+        .background(Color.marketWood.ignoresSafeArea(edges: .bottom))
+        .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: usuals)
+    }
+
+    /// One tap adds something the group buys a lot.
+    private func usualsShelf(_ usuals: [Usual]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("The usuals")
+                .font(.caption.weight(.heavy))
+                .foregroundStyle(Color.marketCanvas)
+                .padding(.horizontal, 16)
+                .accessibilityAddTraits(.isHeader)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(usuals) { usual in
+                        Button {
+                            store.addItem(named: usual.name, to: group.id)
+                            newItemName = ""
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text(GroceryEmoji.emoji(for: usual.name))
+                                    .font(.system(size: 22))
+                                Text(usual.name)
+                                    .font(.subheadline.weight(.bold))
+                                    .foregroundStyle(Color.marketInk)
+                                    .lineLimit(1)
+                            }
+                            .frame(maxWidth: 220)
+                            .fixedSize()
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 44)
+                            .marketCard(cornerRadius: 14)
+                        }
+                        .buttonStyle(SquishButtonStyle())
+                        .accessibilityLabel("Add \(usual.name)")
+                        .contextMenu {
+                            Button("Not a usual", systemImage: "trash", role: .destructive) {
+                                store.forget(usual, in: group.id)
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+        }
+    }
+
+    private var addField: some View {
         HStack(spacing: 10) {
             TextField("What do we need?", text: $newItemName, prompt: .marketPrompt("What do we need?"))
                 .focused($isAddFieldFocused)
@@ -310,9 +367,6 @@ private struct GroceryListView: View {
                 .disabled(trimmedName.isEmpty)
         }
         .padding(.horizontal, 16)
-        .padding(.top, 12)
-        .padding(.bottom, 8)
-        .background(Color.marketWood.ignoresSafeArea(edges: .bottom))
     }
 
     private var trimmedName: String {
