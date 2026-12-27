@@ -9,13 +9,22 @@ import SwiftUI
 
 struct GroupDetailView: View {
     @EnvironmentObject private var store: GroceryStore
+    @Environment(\.dismiss) private var dismiss
     let groupId: UUID
 
     var body: some View {
-        if let group = store.groups.first(where: { $0.id == groupId }) {
-            GroceryListView(group: group)
-        } else {
-            ContentUnavailableView("This stall isn't available", systemImage: "cart")
+        let group = store.groups.first { $0.id == groupId }
+
+        Group {
+            if let group {
+                GroceryListView(group: group)
+            } else {
+                ContentUnavailableView("This stall isn't available", systemImage: "cart")
+            }
+        }
+        // Goes back to the market after leaving, here or on another phone.
+        .onChange(of: group == nil) { _, isGone in
+            if isGone { dismiss() }
         }
     }
 }
@@ -27,6 +36,9 @@ private struct GroceryListView: View {
     @State private var newItemName = ""
     @State private var isCelebrating = false
     @State private var prompt: GroceryRow.Prompt?
+    @State private var isConfirmingLeave = false
+    @State private var isLeaving = false
+    @State private var leaveError: String?
     @FocusState private var isAddFieldFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -98,6 +110,9 @@ private struct GroceryListView: View {
 
             villagers
                 .padding(.top, 14)
+                .marketRow()
+
+            leaveButton
                 .marketRow()
         }
         .listStyle(.plain)
@@ -293,6 +308,39 @@ private struct GroceryListView: View {
         }
         .padding(16)
         .marketCard()
+    }
+
+    private var leaveButton: some View {
+        Button(isLeaving ? "Leaving…" : "Leave this stall") { isConfirmingLeave = true }
+            .buttonStyle(.borderless)
+            .font(.subheadline.weight(.bold))
+            .foregroundStyle(Color.marketTomato)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .disabled(isLeaving)
+            .confirmationDialog("Leave \(group.name)?", isPresented: $isConfirmingLeave, titleVisibility: .visible) {
+                Button("Leave", role: .destructive) {
+                    Task { await leave() }
+                }
+            } message: {
+                Text(group.members.count > 1
+                    ? "You'll need the invite code to come back."
+                    : "You're the last one here, so the stall and its list will be deleted.")
+            }
+            .alert("Couldn't leave", isPresented: Binding { leaveError != nil } set: { _ in leaveError = nil }) {
+                Button("OK") {}
+            } message: {
+                Text(leaveError ?? "")
+            }
+    }
+
+    private func leave() async {
+        isLeaving = true
+        defer { isLeaving = false }
+        do {
+            try await store.leaveGroup(group.id)
+        } catch {
+            leaveError = error.localizedDescription
+        }
     }
 
     /// Stays within thumb's reach while the list scrolls.

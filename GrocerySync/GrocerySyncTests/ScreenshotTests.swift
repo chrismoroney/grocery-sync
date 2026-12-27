@@ -89,6 +89,12 @@ struct ScreenshotTests {
             title: "Milk", hint: "Add a size, a brand, or how many. Clear it to remove the note.",
             placeholder: "e.g. 2 cartons, oat not almond", action: "Save note", initialText: "2 cartons", allowsEmpty: true
         ) { _ in })
+        var short = family
+        short.items = []
+        short.shopperId = nil
+        try await save("villagers", style, NavigationStack {
+            GroupDetailView(groupId: short.id)
+        }.environmentObject(GroceryStore(previewing: [short], as: you)))
         // Pushed, so the back button is in the picture.
         try await save("list", style, NavigationStack(path: .constant([family.id])) {
             Color.clear.navigationDestination(for: UUID.self) { GroupDetailView(groupId: $0) }
