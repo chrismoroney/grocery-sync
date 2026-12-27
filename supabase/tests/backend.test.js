@@ -282,3 +282,29 @@ test('notes and swaps last for the trip', async () => {
   assert.deepEqual(await see(bread), [null, 'swap', 'Rolls'], 'bought, so it stays as it was');
   await ok(bob.from('items').delete().in('id', [milk, eggs, bread].map((item) => item.id)));
 });
+
+test('members can leave, and the last one out closes the group', async () => {
+  const stall = await ok(alice.rpc('create_group', { group_name: 'Book Club' }));
+  const see = (client) => ok(client.from('groups').select('shopper_id,group_members(user_id)').eq('id', stall));
+  const { invite_code: code } = await ok(alice.from('groups').select('invite_code').eq('id', stall).single());
+  const leave = (client) => client.rpc('leave_group', { target_group: stall });
+  await ok(bob.rpc('join_group', { code }));
+  const item = { ...newItem(bob), group_id: stall };
+  await ok(bob.from('items').insert(item));
+  await ok(bob.from('groups')
+    .update({ shopper_id: bob.uid, shopping_started_at: new Date().toISOString() }).eq('id', stall));
+
+  await ok(leave(mallory)); // not a member, so nothing happens
+  assert.equal((await see(alice))[0].group_members.length, 2);
+
+  await ok(leave(bob));
+  assert.deepEqual(await see(bob), []);
+  assert.deepEqual(await see(alice), [{ shopper_id: null, group_members: [{ user_id: alice.uid }] }]);
+  assert.equal((await ok(alice.from('items').select().eq('group_id', stall))).length, 1, 'their items stay');
+  await ok(bob.from('items').delete().eq('id', item.id));
+  assert.equal((await ok(alice.from('items').select().eq('group_id', stall))).length, 1, 'and are out of reach');
+
+  await ok(leave(alice));
+  assert.deepEqual(await see(alice), []);
+  await refused(bob.rpc('join_group', { code }));
+});

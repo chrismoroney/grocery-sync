@@ -119,6 +119,16 @@ final class GroceryStore: ObservableObject {
         await sync()
     }
 
+    /// The server deletes the group if nobody is left in it.
+    func leaveGroup(_ groupId: UUID) async throws {
+        // Anything still waiting to be sent would be refused afterwards.
+        await sync()
+        try await Backend.client.rpc("leave_group", params: ["target_group": groupId]).execute()
+        state.serverGroups.removeAll { $0.id == groupId }
+        stateChanged()
+        await sync()
+    }
+
     // MARK: - Syncing
 
     /// Runs until cancelled. Live updates trigger a sync at once; the timer catches
@@ -287,6 +297,10 @@ final class GroceryStore: ObservableObject {
     }
 
     private func listenForChanges() {
+        let current = Set(state.serverGroups.map(\.id))
+        for id in listeners.keys where !current.contains(id) {
+            listeners.removeValue(forKey: id)?.cancel()
+        }
         for id in state.serverGroups.map(\.id) where listeners[id] == nil {
             listeners[id] = Task { [weak self] in
                 // Postgres writes ids in lowercase, and topic names are case-sensitive.
