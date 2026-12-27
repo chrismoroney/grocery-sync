@@ -70,6 +70,21 @@ final class GroceryStore: ObservableObject {
         enqueue(.delete(itemIds: items.map(\.id)), in: groupId)
     }
 
+    /// An empty note removes it.
+    func setNote(_ note: String, on item: GroceryItem) {
+        enqueue(.setNote(itemId: item.id, note: note.isEmpty ? nil : note), in: item.groupId)
+    }
+
+    /// The shopper says whether the store is out of something.
+    func setOut(_ item: GroceryItem, _ isOut: Bool) {
+        enqueue(.setOut(itemId: item.id, isOut: isOut), in: item.groupId)
+    }
+
+    /// Tells the shopper what to get instead, or to skip it this time.
+    func answer(_ item: GroceryItem, swap: String?) {
+        enqueue(.answerOut(itemId: item.id, swap: swap), in: item.groupId)
+    }
+
     func forget(_ usual: Usual, in groupId: UUID) {
         enqueue(.forgetUsual(key: usual.key), in: groupId)
     }
@@ -201,6 +216,25 @@ final class GroceryStore: ObservableObject {
                 .update(["is_checked": isChecked], returning: .minimal)
                 .eq("id", value: itemId)
                 .execute()
+        case .setNote(let itemId, let note):
+            try await client.from("items")
+                .update(["note": Self.json(note)], returning: .minimal)
+                .eq("id", value: itemId)
+                .execute()
+        case .setOut(let itemId, let isOut):
+            try await client.from("items")
+                .update(["out_status": isOut ? .string("waiting") : .null, "swap": .null] as [String: AnyJSON],
+                        returning: .minimal)
+                .eq("id", value: itemId)
+                .execute()
+        case .answerOut(let itemId, let swap):
+            try await client.from("items")
+                .update(["out_status": .string(swap == nil ? "skip" : "swap"), "swap": Self.json(swap)],
+                        returning: .minimal)
+                .eq("id", value: itemId)
+                // The shopper may have found it in the meantime.
+                .not("out_status", operator: .is, value: "null")
+                .execute()
         case .delete(let itemIds):
             try await client.from("items")
                 .delete(returning: .minimal)
@@ -242,6 +276,10 @@ final class GroceryStore: ObservableObject {
                 options: FunctionInvokeOptions(body: ["group_id": groupId.uuidString.lowercased(), "kind": kind])
             )
         }
+    }
+
+    private static func json(_ text: String?) -> AnyJSON {
+        text.map(AnyJSON.string) ?? .null
     }
 
     private static func timestamp(_ date: Date) -> String {

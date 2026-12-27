@@ -26,16 +26,26 @@ private struct GroceryListView: View {
 
     @State private var newItemName = ""
     @State private var isCelebrating = false
+    @State private var prompt: GroceryRow.Prompt?
     @FocusState private var isAddFieldFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var shopper: UUID? { group.activeShopper() }
     private var isShopping: Bool { shopper == store.userId }
-    private var toGet: [GroceryItem] { group.items.filter { !$0.isChecked } }
+    /// Questions from the shopper come first, so nobody misses them.
+    private var toGet: [GroceryItem] {
+        let left = group.items.filter { !$0.isChecked && group.outStatus(of: $0) != .skip }
+        guard !isShopping else { return left }
+        let waiting = group.waitingItemIds()
+        return left.filter { waiting.contains($0.id) } + left.filter { !waiting.contains($0.id) }
+    }
+    private var skipped: [GroceryItem] { group.items.filter { group.outStatus(of: $0) == .skip } }
     private var inBasket: [GroceryItem] { group.items.filter(\.isChecked) }
 
     var body: some View {
         let newItemIds = group.newItemIds()
+        let waitingItemIds = group.waitingItemIds()
+        let answeredItemIds = Set(group.items.filter { [.swap, .skip].contains(group.outStatus(of: $0)) }.map(\.id))
 
         List {
             Group {
@@ -43,7 +53,7 @@ private struct GroceryListView: View {
                 shoppingCard
 
                 if !group.items.isEmpty {
-                    BasketProgress(done: inBasket.count, total: group.items.count)
+                    BasketProgress(done: inBasket.count, total: inBasket.count + toGet.count)
                 }
 
                 if toGet.isEmpty {
@@ -55,6 +65,18 @@ private struct GroceryListView: View {
             ForEach(toGet) { row(for: $0, isNew: newItemIds.contains($0.id)) }
                 .onDelete { offsets in store.delete(offsets.map { toGet[$0] }, from: group.id) }
                 .marketRow()
+
+            if !skipped.isEmpty {
+                Text("Skipping this time")
+                    .font(.headline.weight(.heavy))
+                    .foregroundStyle(Color.marketInk)
+                    .padding(.top, 10)
+                    .marketRow()
+
+                ForEach(skipped) { row(for: $0) }
+                    .onDelete { offsets in store.delete(offsets.map { skipped[$0] }, from: group.id) }
+                    .marketRow()
+            }
 
             if !inBasket.isEmpty {
                 HStack {
@@ -69,7 +91,7 @@ private struct GroceryListView: View {
                 .padding(.top, 10)
                 .marketRow()
 
-                ForEach(inBasket) { row(for: $0, isNew: false) }
+                ForEach(inBasket) { row(for: $0) }
                     .onDelete { offsets in store.delete(offsets.map { inBasket[$0] }, from: group.id) }
                     .marketRow()
             }
@@ -88,6 +110,7 @@ private struct GroceryListView: View {
                 StickerRain(stickers: inBasket.map { GroceryEmoji.emoji(for: $0.name) })
             }
         }
+        .sheet(item: $prompt) { sheet(for: $0) }
         .onChange(of: toGet.count) { _, left in
             if left == 0, !inBasket.isEmpty, !reduceMotion { isCelebrating = true }
         }
@@ -103,6 +126,13 @@ private struct GroceryListView: View {
         }
         // Buzz the shopper's phone when someone adds to the list mid-trip.
         .sensoryFeedback(trigger: newItemIds) { old, new in
+            isShopping && !new.subtracting(old).isEmpty ? .success : nil
+        }
+        // Buzz everyone else's when something is out, and the shopper's when there's an answer.
+        .sensoryFeedback(trigger: waitingItemIds) { old, new in
+            !isShopping && !new.subtracting(old).isEmpty ? .warning : nil
+        }
+        .sensoryFeedback(trigger: answeredItemIds) { old, new in
             isShopping && !new.subtracting(old).isEmpty ? .success : nil
         }
     }
@@ -203,56 +233,24 @@ private struct GroceryListView: View {
         .padding(.vertical, 14)
     }
 
-    private func row(for item: GroceryItem, isNew: Bool) -> some View {
-        Button {
-            store.toggle(item)
-        } label: {
-            HStack(spacing: 12) {
-                Text(GroceryEmoji.emoji(for: item.name))
-                    .font(.system(size: 28))
-                    .frame(width: 46, height: 46)
-                    .background(Color.marketSky, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .rotationEffect(.degrees(item.isChecked ? -8 : 0))
-                    .accessibilityHidden(true)
+    private func row(for item: GroceryItem, isNew: Bool = false) -> some View {
+        GroceryRow(item: item, group: group, isNew: isNew) { prompt = $0 }
+    }
 
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(item.name)
-                        .font(.body.weight(.bold))
-                        .strikethrough(item.isChecked)
-                        .foregroundStyle(item.isChecked ? Color.marketInkSoft : Color.marketInk)
-                    if item.createdBy != store.userId, let addedBy = group.memberName(item.createdBy) {
-                        Text("\(Village.animal(for: item.createdBy)) \(addedBy)")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(Color.marketInkSoft)
-                            .accessibilityLabel("Added by \(addedBy)")
-                    }
-                }
-                Spacer(minLength: 0)
-
-                if isNew {
-                    Text("New!")
-                        .font(.caption.weight(.heavy))
-                        .foregroundStyle(Color.marketOnSun)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
-                        .background(Color.marketSun, in: Capsule())
-                        .rotationEffect(.degrees(-6))
-                }
-
-                Image(systemName: item.isChecked ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 28, weight: .semibold))
-                    .foregroundStyle(item.isChecked ? Color.marketLeaf : Color.marketInkSoft.opacity(0.6))
-                    .contentTransition(.symbolEffect(.replace))
-                    .accessibilityHidden(true)
-            }
-            .padding(.leading, 10)
-            .padding(.trailing, 14)
-            .padding(.vertical, 9)
-            .marketCard()
-            .contentShape(Rectangle())
+    @ViewBuilder private func sheet(for prompt: GroceryRow.Prompt) -> some View {
+        switch prompt {
+        case .note(let item):
+            TextPromptView(
+                title: item.name, hint: "Add a size, a brand, or how many. Clear it to remove the note.",
+                placeholder: "e.g. 2 cartons, oat not almond", action: "Save note",
+                initialText: item.note ?? "", allowsEmpty: true
+            ) { store.setNote(String($0.prefix(200)), on: item) }
+        case .swap(let item):
+            TextPromptView(
+                title: "Swap for \(item.name)", hint: "What should go in the basket instead?",
+                placeholder: "e.g. Almond milk", action: "Send swap"
+            ) { store.answer(item, swap: String($0.prefix(200))) }
         }
-        .buttonStyle(SquishButtonStyle())
-        .accessibilityAddTraits(item.isChecked ? .isSelected : [])
     }
 
     private var villagers: some View {

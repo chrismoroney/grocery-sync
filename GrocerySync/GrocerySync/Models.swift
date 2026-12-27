@@ -12,7 +12,7 @@ nonisolated struct GroceryGroup: Codable, Identifiable, Equatable, Sendable {
     static let columns = """
         id,name,invite_code,shopper_id,shopping_started_at,last_call_at,\
         group_members(user_id,profiles(name)),\
-        items(id,group_id,name,is_checked,created_by,created_at),\
+        items(id,group_id,name,is_checked,created_by,created_at,note,out_status,swap),\
         usuals(name,name_key,times_bought,last_bought_at)
         """
 
@@ -64,6 +64,17 @@ nonisolated struct GroceryGroup: Codable, Identifiable, Equatable, Sendable {
         return date < end ? .ringing(until: end) : .over
     }
 
+    /// Where things stand with something the store was out of on this trip.
+    func outStatus(of item: GroceryItem, at date: Date = Date()) -> GroceryItem.OutStatus? {
+        if item.isChecked { return item.outStatus == .swap ? .swap : nil }
+        return activeShopper(at: date) == nil ? nil : item.outStatus
+    }
+
+    /// Things the shopper is waiting to hear about.
+    func waitingItemIds(at date: Date = Date()) -> Set<UUID> {
+        Set(items.filter { outStatus(of: $0, at: date) == .waiting }.map(\.id))
+    }
+
     /// Things other people added after the current trip began.
     func newItemIds(at date: Date = Date()) -> Set<UUID> {
         guard let shopper = activeShopper(at: date), let shoppingStartedAt else { return [] }
@@ -112,9 +123,19 @@ nonisolated struct GroceryItem: Codable, Identifiable, Equatable, Sendable {
     var isChecked: Bool
     var createdBy: UUID?
     var createdAt: Date
+    var note: String?
+    var outStatus: OutStatus?
+    /// What to get instead, when the status is `swap`.
+    var swap: String?
+
+    /// What happened after the shopper said the store is out of this.
+    nonisolated enum OutStatus: String, Codable, Sendable {
+        case waiting, swap, skip
+    }
 
     enum CodingKeys: String, CodingKey {
-        case id, name
+        case id, name, note, swap
+        case outStatus = "out_status"
         case groupId = "group_id"
         case isChecked = "is_checked"
         case createdBy = "created_by"
@@ -150,6 +171,10 @@ nonisolated struct PendingChange: Codable, Equatable, Sendable {
         case add(GroceryItem)
         case setChecked(itemId: UUID, isChecked: Bool)
         case delete(itemIds: [UUID])
+        case setNote(itemId: UUID, note: String?)
+        case setOut(itemId: UUID, isOut: Bool)
+        /// No swap means skip it.
+        case answerOut(itemId: UUID, swap: String?)
         case forgetUsual(key: String)
         case startTrip(userId: UUID, at: Date)
         case ringLastCall(at: Date)
@@ -162,14 +187,40 @@ nonisolated struct PendingChange: Codable, Equatable, Sendable {
     /// Shows this change on top of what the server last sent.
     func apply(to groups: inout [GroceryGroup]) {
         guard let index = groups.firstIndex(where: { $0.id == groupId }) else { return }
+
+        func update(_ itemId: UUID, _ change: (inout GroceryItem) -> Void) {
+            guard let itemIndex = groups[index].items.firstIndex(where: { $0.id == itemId }) else { return }
+            change(&groups[index].items[itemIndex])
+        }
+
+        // The server does the same when a trip starts or ends.
+        func resetOutItems() {
+            for itemIndex in groups[index].items.indices where !groups[index].items[itemIndex].isChecked {
+                groups[index].items[itemIndex].outStatus = nil
+                groups[index].items[itemIndex].swap = nil
+            }
+        }
+
         switch action {
         case .add(let item):
             if !groups[index].items.contains(where: { $0.id == item.id }) {
                 groups[index].items.append(item)
             }
         case .setChecked(let itemId, let isChecked):
-            if let itemIndex = groups[index].items.firstIndex(where: { $0.id == itemId }) {
-                groups[index].items[itemIndex].isChecked = isChecked
+            update(itemId) { $0.isChecked = isChecked }
+        case .setNote(let itemId, let note):
+            update(itemId) { $0.note = note }
+        case .setOut(let itemId, let isOut):
+            update(itemId) {
+                $0.outStatus = isOut ? .waiting : nil
+                $0.swap = nil
+            }
+        case .answerOut(let itemId, let swap):
+            update(itemId) {
+                // The shopper may have found it in the meantime.
+                guard $0.outStatus != nil else { return }
+                $0.outStatus = swap == nil ? .skip : .swap
+                $0.swap = swap
             }
         case .delete(let itemIds):
             groups[index].items.removeAll { itemIds.contains($0.id) }
@@ -179,12 +230,14 @@ nonisolated struct PendingChange: Codable, Equatable, Sendable {
             groups[index].shopperId = userId
             groups[index].shoppingStartedAt = date
             groups[index].lastCallAt = nil
+            resetOutItems()
         case .ringLastCall(let date):
             groups[index].lastCallAt = date
         case .endTrip:
             groups[index].shopperId = nil
             groups[index].shoppingStartedAt = nil
             groups[index].lastCallAt = nil
+            resetOutItems()
         }
     }
 }

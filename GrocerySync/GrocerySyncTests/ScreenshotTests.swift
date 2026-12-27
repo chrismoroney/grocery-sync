@@ -73,6 +73,22 @@ struct ScreenshotTests {
         try await save("usuals", style, NavigationStack {
             GroupDetailView(groupId: stocked.id)
         }.environmentObject(GroceryStore(previewing: [stocked], as: mom)), isTyping: true)
+        var asking = family
+        asking.items[2].note = "The big box"
+        asking.items[3].outStatus = .waiting
+        asking.items[4].note = "Decaf, whole bean"
+        asking.items[4].outStatus = .swap
+        asking.items[4].swap = "Green tea"
+        asking.items[5].outStatus = .skip
+        for (name, viewer) in [("swaps-shopper", you), ("swaps-family", mom)] {
+            try await save(name, style, NavigationStack {
+                GroupDetailView(groupId: asking.id)
+            }.environmentObject(GroceryStore(previewing: [asking], as: viewer)))
+        }
+        try await save("note", style, TextPromptView(
+            title: "Milk", hint: "Add a size, a brand, or how many. Clear it to remove the note.",
+            placeholder: "e.g. 2 cartons, oat not almond", action: "Save note", initialText: "2 cartons", allowsEmpty: true
+        ) { _ in })
         // Pushed, so the back button is in the picture.
         try await save("list", style, NavigationStack(path: .constant([family.id])) {
             Color.clear.navigationDestination(for: UUID.self) { GroupDetailView(groupId: $0) }
