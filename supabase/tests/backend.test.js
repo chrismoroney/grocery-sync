@@ -246,3 +246,39 @@ test('a group with checked items can still be deleted', async () => {
   await ok(admin.from('groups').delete().eq('id', doomed));
   assert.deepEqual(await ok(admin.from('usuals').select().eq('group_id', doomed)), []);
 });
+
+test('notes and swaps last for the trip', async () => {
+  const [milk, eggs, bread] = ['Milk', 'Eggs', 'Bread'].map((name) => newItem(bob, name));
+  await ok(bob.from('items').insert([milk, eggs, bread]));
+  const change = (client, item, values) => client.from('items').update(values).eq('id', item.id);
+  const see = async (item) => {
+    const row = await ok(alice.from('items').select('note,out_status,swap').eq('id', item.id).single());
+    return [row.note, row.out_status, row.swap];
+  };
+  // How the app answers: only while the item is still marked as out.
+  const answer = (client, item, values) => change(client, item, values).not('out_status', 'is', null);
+
+  await ok(change(bob, milk, { note: '2 cartons' }));
+  await refused(change(bob, milk, { note: '' }));
+  await refused(change(bob, milk, { out_status: 'maybe' }));
+  await ok(answer(bob, eggs, { out_status: 'skip', swap: null }));
+  assert.deepEqual(await see(eggs), [null, null, null], 'it was never out');
+
+  await ok(alice.from('groups')
+    .update({ shopper_id: alice.uid, shopping_started_at: new Date().toISOString() }).eq('id', group));
+  for (const item of [milk, eggs, bread]) await ok(change(alice, item, { out_status: 'waiting', swap: null }));
+  await ok(answer(bob, milk, { out_status: 'swap', swap: 'Oat milk' }));
+  await ok(answer(bob, bread, { out_status: 'swap', swap: 'Rolls' }));
+  await ok(answer(bob, eggs, { out_status: 'skip', swap: null }));
+  await ok(change(mallory, milk, { note: 'poison', swap: 'poison' }));
+  assert.deepEqual(await see(milk), ['2 cartons', 'swap', 'Oat milk']);
+  await ok(change(alice, bread, { is_checked: true }));
+  await ok(alice.from('groups').update({ last_call_at: new Date().toISOString() }).eq('id', group));
+  assert.deepEqual(await see(eggs), [null, 'skip', null], 'still the same trip');
+
+  await ok(alice.from('groups').update({ shopper_id: null, shopping_started_at: null }).eq('id', group));
+  assert.deepEqual(await see(milk), ['2 cartons', null, null]);
+  assert.deepEqual(await see(eggs), [null, null, null]);
+  assert.deepEqual(await see(bread), [null, 'swap', 'Rolls'], 'bought, so it stays as it was');
+  await ok(bob.from('items').delete().in('id', [milk, eggs, bread].map((item) => item.id)));
+});

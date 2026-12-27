@@ -99,6 +99,40 @@ struct GrocerySyncTests {
         #expect(try JSONDecoder().decode(GroceryGroup.self, from: saved).suggestedUsuals().isEmpty)
     }
 
+    @Test func outItemsAreAnsweredThenResetForTheNextTrip() {
+        let milk = item(by: family, after: 0)
+        let eggs = item(by: family, after: 1)
+        var groups = [group(items: [milk, eggs])]
+        let id = groups[0].id
+        let during = start.addingTimeInterval(60)
+        func apply(_ action: PendingChange.Action) {
+            PendingChange(groupId: id, action: action).apply(to: &groups)
+        }
+        func status(_ index: Int) -> GroceryItem.OutStatus? {
+            groups[0].outStatus(of: groups[0].items[index], at: during)
+        }
+
+        apply(.answerOut(itemId: milk.id, swap: "Oat milk"))
+        #expect(status(0) == nil) // It was never out.
+        apply(.setNote(itemId: milk.id, note: "2 cartons"))
+        apply(.setOut(itemId: milk.id, isOut: true))
+        apply(.setOut(itemId: eggs.id, isOut: true))
+        #expect(groups[0].waitingItemIds(at: during) == [milk.id, eggs.id])
+        // Nobody is at the store any more once a trip is forgotten.
+        #expect(groups[0].waitingItemIds(at: start.addingTimeInterval(5 * 60 * 60)).isEmpty)
+
+        apply(.answerOut(itemId: milk.id, swap: "Oat milk"))
+        apply(.answerOut(itemId: eggs.id, swap: nil))
+        #expect(status(0) == .swap && groups[0].items[0].swap == "Oat milk")
+        #expect(status(1) == .skip)
+
+        apply(.setChecked(itemId: milk.id, isChecked: true))
+        apply(.endTrip)
+        #expect(groups[0].items[0].swap == "Oat milk") // Already bought.
+        #expect(groups[0].items[0].note == "2 cartons")
+        #expect(groups[0].items[1].outStatus == nil)
+    }
+
     @Test func onlyRefusedChangesAreDropped() {
         #expect(GroceryStore.isPermanent(PostgrestError(code: "23514", message: "bad name")))
         #expect(GroceryStore.isPermanent(PostgrestError(code: "42501", message: "not allowed")))
