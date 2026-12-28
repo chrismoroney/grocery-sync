@@ -129,6 +129,12 @@ final class GroceryStore: ObservableObject {
         await sync()
     }
 
+    /// Only works for the group's owner. The invite code changes too.
+    func removeMember(_ userId: UUID, from groupId: UUID) async throws {
+        try await Backend.client.rpc("remove_member", params: ["target_group": groupId, "member": userId]).execute()
+        await sync()
+    }
+
     // MARK: - Syncing
 
     /// Runs until cancelled. Live updates trigger a sync at once; the timer catches

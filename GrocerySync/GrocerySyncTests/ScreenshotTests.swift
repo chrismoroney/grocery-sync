@@ -92,6 +92,7 @@ struct ScreenshotTests {
         var short = family
         short.items = []
         short.shopperId = nil
+        short.ownerId = you
         try await save("villagers", style, NavigationStack {
             GroupDetailView(groupId: short.id)
         }.environmentObject(GroceryStore(previewing: [short], as: you)))
