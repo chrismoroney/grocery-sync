@@ -119,6 +119,12 @@ final class GroceryStore: ObservableObject {
         await sync()
     }
 
+    func renameGroup(_ groupId: UUID, to name: String) async throws {
+        let params: [String: AnyJSON] = ["target_group": .string(groupId.uuidString), "new_name": .string(name)]
+        try await Backend.client.rpc("rename_group", params: params).execute()
+        await sync()
+    }
+
     /// The server deletes the group if nobody is left in it.
     func leaveGroup(_ groupId: UUID) async throws {
         // Anything still waiting to be sent would be refused afterwards.
