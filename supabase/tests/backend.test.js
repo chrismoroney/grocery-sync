@@ -348,3 +348,24 @@ test('only the owner removes people, and the old code stops working', async () =
   await refused(remove(alice, bob));
   await ok(bob.rpc('leave_group', { target_group: stall }));
 });
+
+test('any member can rename a group, even mid-trip', async () => {
+  const stall = await ok(alice.rpc('create_group', { group_name: 'Beech House' }));
+  const see = async () => ok(alice.from('groups').select('name,shopper_id,last_call_at').eq('id', stall).single());
+  const rename = (client, name) => client.rpc('rename_group', { target_group: stall, new_name: name });
+  const { invite_code: code } = await ok(alice.from('groups').select('invite_code').eq('id', stall).single());
+  await ok(bob.rpc('join_group', { code }));
+  await ok(alice.from('groups')
+    .update({ shopper_id: alice.uid, shopping_started_at: new Date().toISOString() }).eq('id', stall));
+  await ok(alice.from('groups').update({ last_call_at: new Date().toISOString() }).eq('id', stall));
+
+  await ok(rename(bob, ' Beach House '));
+  const now = await see();
+  assert.equal(now.name, 'Beach House');
+  assert.equal(now.shopper_id, alice.uid, 'the trip carries on');
+  assert.notEqual(now.last_call_at, null);
+  await refused(rename(mallory, 'Mine'));
+  await refused(rename(bob, '  '));
+  await refused(rename(bob, 'x'.repeat(101)));
+  assert.equal((await see()).name, 'Beach House');
+});

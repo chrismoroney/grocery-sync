@@ -36,6 +36,7 @@ private struct GroceryListView: View {
     @State private var newItemName = ""
     @State private var isCelebrating = false
     @State private var prompt: GroceryRow.Prompt?
+    @State private var isRenaming = false
     @State private var isConfirmingLeave = false
     @State private var isLeaving = false
     @State private var memberToRemove: GroupMember?
@@ -114,8 +115,11 @@ private struct GroceryListView: View {
                 .padding(.top, 14)
                 .marketRow()
 
-            leaveButton
-                .marketRow()
+            HStack {
+                renameButton
+                leaveButton
+            }
+            .marketRow()
         }
         .listStyle(.plain)
         .scrollDismissesKeyboard(.interactively)
@@ -128,6 +132,12 @@ private struct GroceryListView: View {
             }
         }
         .sheet(item: $prompt) { sheet(for: $0) }
+        .sheet(isPresented: $isRenaming) {
+            TextPromptView(
+                title: "Rename this stall", hint: "Everyone in the group will see the new name.",
+                placeholder: "e.g. Moroney Family", action: "Save name", initialText: group.name
+            ) { try await store.renameGroup(group.id, to: String($0.prefix(100))) }
+        }
         .alert("That didn't work", isPresented: Binding { memberError != nil } set: { _ in memberError = nil }) {
             Button("OK") {}
         } message: {
@@ -359,6 +369,13 @@ private struct GroceryListView: View {
         } catch {
             memberError = error.localizedDescription
         }
+    }
+
+    private var renameButton: some View {
+        Button("Rename this stall") { isRenaming = true }
+            .buttonStyle(.borderless)
+            .font(.subheadline.weight(.bold))
+            .frame(maxWidth: .infinity, minHeight: 44)
     }
 
     private var leaveButton: some View {
