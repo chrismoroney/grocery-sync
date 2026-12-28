@@ -26,6 +26,7 @@ final class GroceryStore: ObservableObject {
     }
 
     private var state = SavedState()
+    private var isDeleted = false
     private var isSyncing = false
     private var needsAnotherSync = false
     private var listeners: [UUID: Task<Void, Never>] = [:]
@@ -139,6 +140,15 @@ final class GroceryStore: ObservableObject {
     func removeMember(_ userId: UUID, from groupId: UUID) async throws {
         try await Backend.client.rpc("remove_member", params: ["target_group": groupId, "member": userId]).execute()
         await sync()
+    }
+
+    /// Deletes the account on the server and this phone's copy of its lists. Sign out afterwards.
+    func deleteAccount() async throws {
+        // The rest of the group still wants anything waiting to be sent.
+        await sync()
+        try await Backend.client.rpc("delete_account").execute()
+        isDeleted = true
+        try? FileManager.default.removeItem(at: fileURL)
     }
 
     // MARK: - Syncing
@@ -337,6 +347,8 @@ final class GroceryStore: ObservableObject {
     // MARK: - Saving
 
     private func stateChanged() {
+        // A sync that was already running mustn't save the lists again.
+        guard !isDeleted else { return }
         refreshGroups()
         try? FileManager.default.createDirectory(
             at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true

@@ -18,6 +18,9 @@ struct GroupListView: View {
     @ObservedObject private var push = PushNotifications.shared
     @State private var prompt: Prompt?
     @State private var path: [UUID] = []
+    @State private var isConfirmingDelete = false
+    @State private var isDeleting = false
+    @State private var deleteError: String?
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -67,11 +70,16 @@ struct GroupListView: View {
             .toolbar {
                 if #available(iOS 26.0, *) {
                     // Without this, a pale glass capsule hides the cream text.
-                    ToolbarItem(placement: .topBarTrailing) { signOutButton }
+                    ToolbarItem(placement: .topBarTrailing) { accountMenu }
                         .sharedBackgroundVisibility(.hidden)
                 } else {
-                    ToolbarItem(placement: .topBarTrailing) { signOutButton }
+                    ToolbarItem(placement: .topBarTrailing) { accountMenu }
                 }
+            }
+            .alert("That didn't work", isPresented: Binding { deleteError != nil } set: { _ in deleteError = nil }) {
+                Button("OK") {}
+            } message: {
+                Text(deleteError ?? "")
             }
             .sheet(item: $prompt) { prompt in
                 switch prompt {
@@ -110,13 +118,38 @@ struct GroupListView: View {
         .marketCard()
     }
 
-    private var signOutButton: some View {
-        Button {
-            Task { await session.signOut() }
+    private var accountMenu: some View {
+        Menu {
+            Button("Sign out") {
+                Task { await session.signOut() }
+            }
+            Button("Delete account", role: .destructive) { isConfirmingDelete = true }
         } label: {
-            Text("Sign out")
+            Text(isDeleting ? "Deleting…" : "Account")
                 .font(.subheadline.weight(.bold))
                 .foregroundStyle(Color.marketCanvas)
+        }
+        .disabled(isDeleting)
+        .confirmationDialog("Delete your account?", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
+            Button("Delete account", role: .destructive) {
+                Task { await deleteAccount() }
+            }
+        } message: {
+            Text("""
+                This can't be undone. You'll leave every stall, and any with nobody else in it will be deleted. \
+                Things you added stay on shared lists, without your name.
+                """)
+        }
+    }
+
+    private func deleteAccount() async {
+        isDeleting = true
+        defer { isDeleting = false }
+        do {
+            try await store.deleteAccount()
+            await session.signOut()
+        } catch {
+            deleteError = error.localizedDescription
         }
     }
 
