@@ -308,3 +308,43 @@ test('members can leave, and the last one out closes the group', async () => {
   assert.deepEqual(await see(alice), []);
   await refused(bob.rpc('join_group', { code }));
 });
+
+test('only the owner removes people, and the old code stops working', async () => {
+  const stall = await ok(alice.rpc('create_group', { group_name: 'Beach House' }));
+  const see = async (client) => (await ok(client.from('groups')
+    .select('invite_code,created_by,shopper_id,shopping_started_at,group_members(user_id)').eq('id', stall)))[0];
+  const people = async () => (await see(alice)).group_members.map((m) => m.user_id).sort();
+  const remove = (client, member) => client.rpc('remove_member', { target_group: stall, member: member.uid });
+  const { invite_code: code } = await see(alice);
+  await ok(bob.rpc('join_group', { code }));
+  await ok(mallory.rpc('join_group', { code }));
+  const trip = { shopper_id: mallory.uid, shopping_started_at: new Date().toISOString() };
+  await ok(mallory.from('groups').update(trip).eq('id', stall));
+
+  await refused(remove(bob, mallory));
+  await refused(remove(mallory, alice));
+  await refused(remove(alice, alice));
+  assert.equal((await people()).length, 3);
+
+  await ok(remove(alice, mallory));
+  assert.deepEqual(await people(), [alice.uid, bob.uid].sort());
+  assert.equal(await see(mallory), undefined);
+  const now = await see(bob);
+  assert.deepEqual([now.shopper_id, now.shopping_started_at], [null, null], 'their trip ends');
+  assert.notEqual(now.invite_code, code);
+  await refused(mallory.rpc('join_group', { code }));
+
+  // Someone else's trip carries on.
+  await ok(mallory.rpc('join_group', { code: now.invite_code }));
+  await ok(bob.from('groups').update({ ...trip, shopper_id: bob.uid }).eq('id', stall));
+  await ok(remove(alice, mallory));
+  assert.equal((await see(bob)).shopper_id, bob.uid);
+  assert.notEqual((await see(bob)).shopping_started_at, null);
+
+  // The group passes on when its owner leaves.
+  await ok(alice.rpc('leave_group', { target_group: stall }));
+  assert.equal((await see(bob)).created_by, bob.uid);
+  assert.equal((await see(bob)).shopper_id, bob.uid);
+  await refused(remove(alice, bob));
+  await ok(bob.rpc('leave_group', { target_group: stall }));
+});

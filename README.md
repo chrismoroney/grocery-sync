@@ -15,6 +15,7 @@ iOS app in SwiftUI. Accounts, data and live updates run on
 - "The usuals" are learned by the database: each checked item counts as bought when it
   leaves the basket.
 - People join a group with its invite code. Anyone in the group can share it.
+  Whoever opened the group can remove people, which also changes the code.
 
 ## One-time Supabase setting
 

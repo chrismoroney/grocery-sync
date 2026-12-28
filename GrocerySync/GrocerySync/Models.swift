@@ -10,7 +10,7 @@ import Foundation
 nonisolated struct GroceryGroup: Codable, Identifiable, Equatable, Sendable {
     /// The columns to request so the response decodes into this type.
     static let columns = """
-        id,name,invite_code,shopper_id,shopping_started_at,last_call_at,\
+        id,name,invite_code,created_by,shopper_id,shopping_started_at,last_call_at,\
         group_members(user_id,profiles(name)),\
         items(id,group_id,name,is_checked,created_by,created_at,note,out_status,swap),\
         usuals(name,name_key,times_bought,last_bought_at)
@@ -30,6 +30,8 @@ nonisolated struct GroceryGroup: Codable, Identifiable, Equatable, Sendable {
     var shopperId: UUID?
     var shoppingStartedAt: Date?
     var lastCallAt: Date?
+    /// Who can remove people: whoever opened the group, or took over when they left.
+    var ownerId: UUID?
     var members: [GroupMember]
     var items: [GroceryItem]
     /// Missing from lists saved by older versions of the app.
@@ -41,6 +43,7 @@ nonisolated struct GroceryGroup: Codable, Identifiable, Equatable, Sendable {
         case shopperId = "shopper_id"
         case shoppingStartedAt = "shopping_started_at"
         case lastCallAt = "last_call_at"
+        case ownerId = "created_by"
         case members = "group_members"
     }
 

@@ -38,7 +38,9 @@ private struct GroceryListView: View {
     @State private var prompt: GroceryRow.Prompt?
     @State private var isConfirmingLeave = false
     @State private var isLeaving = false
-    @State private var leaveError: String?
+    @State private var memberToRemove: GroupMember?
+    /// Why leaving or removing someone didn't work.
+    @State private var memberError: String?
     @FocusState private var isAddFieldFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -126,6 +128,11 @@ private struct GroceryListView: View {
             }
         }
         .sheet(item: $prompt) { sheet(for: $0) }
+        .alert("That didn't work", isPresented: Binding { memberError != nil } set: { _ in memberError = nil }) {
+            Button("OK") {}
+        } message: {
+            Text(memberError ?? "")
+        }
         .onChange(of: toGet.count) { _, left in
             if left == 0, !inBasket.isEmpty, !reduceMotion { isCelebrating = true }
         }
@@ -270,9 +277,13 @@ private struct GroceryListView: View {
 
     private var villagers: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Villagers")
-                .font(.headline.weight(.heavy))
-                .foregroundStyle(Color.marketInk)
+            HStack {
+                Text("Villagers")
+                    .font(.headline.weight(.heavy))
+                    .foregroundStyle(Color.marketInk)
+                Spacer()
+                if !removableMembers.isEmpty { removeMenu }
+            }
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 14) {
@@ -310,6 +321,46 @@ private struct GroceryListView: View {
         .marketCard()
     }
 
+    private var removableMembers: [GroupMember] {
+        group.ownerId == store.userId ? group.members.filter { $0.userId != store.userId } : []
+    }
+
+    private var removeMenu: some View {
+        Menu {
+            ForEach(removableMembers, id: \.userId) { member in
+                Button("Remove \(member.profile.name)", systemImage: "person.badge.minus", role: .destructive) {
+                    memberToRemove = member
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.body.weight(.heavy))
+                .foregroundStyle(Color.marketInkSoft)
+                .frame(width: 44, height: 30)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Remove someone")
+        .confirmationDialog(
+            "Remove \(memberToRemove?.profile.name ?? "them")?",
+            isPresented: Binding { memberToRemove != nil } set: { if !$0 { memberToRemove = nil } },
+            titleVisibility: .visible, presenting: memberToRemove
+        ) { member in
+            Button("Remove", role: .destructive) {
+                Task { await remove(member) }
+            }
+        } message: { _ in
+            Text("They won't see this list any more. The invite code changes too, so the old one stops working.")
+        }
+    }
+
+    private func remove(_ member: GroupMember) async {
+        do {
+            try await store.removeMember(member.userId, from: group.id)
+        } catch {
+            memberError = error.localizedDescription
+        }
+    }
+
     private var leaveButton: some View {
         Button(isLeaving ? "Leaving…" : "Leave this stall") { isConfirmingLeave = true }
             .buttonStyle(.borderless)
@@ -326,11 +377,6 @@ private struct GroceryListView: View {
                     ? "You'll need the invite code to come back."
                     : "You're the last one here, so the stall and its list will be deleted.")
             }
-            .alert("Couldn't leave", isPresented: Binding { leaveError != nil } set: { _ in leaveError = nil }) {
-                Button("OK") {}
-            } message: {
-                Text(leaveError ?? "")
-            }
     }
 
     private func leave() async {
@@ -339,7 +385,7 @@ private struct GroceryListView: View {
         do {
             try await store.leaveGroup(group.id)
         } catch {
-            leaveError = error.localizedDescription
+            memberError = error.localizedDescription
         }
     }
 
