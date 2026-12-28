@@ -57,6 +57,7 @@ struct ScreenshotTests {
     func screens(style: UIUserInterfaceStyle) async throws {
         let empty = GroceryStore(previewing: [], as: you)
         try await save("sign-in", style, AuthView())
+        try await save("reset-password", style, ResetPasswordView(email: "chris@example.com", isCodeSent: true))
         try await save("market", style, GroupListView().environmentObject(store))
         try await save("empty-market", style, GroupListView().environmentObject(empty))
         var rung = family

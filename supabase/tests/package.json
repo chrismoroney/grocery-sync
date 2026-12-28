@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "node write-test-env.js && supabase --workdir ../.. start -x studio,imgproxy,storage-api,logflare,vector,postgres-meta,mailpit,supavisor",
+    "start": "node write-test-env.js && supabase --workdir ../.. start -x studio,imgproxy,storage-api,logflare,vector,postgres-meta,supavisor",
     "stop": "supabase --workdir ../.. stop --no-backup",
     "test": "node --test"
   },
