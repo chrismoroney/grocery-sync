@@ -16,6 +16,7 @@ struct AuthView: View {
     @State private var errorMessage: String?
     @State private var notice: String?
     @State private var isLoading = false
+    @State private var isResettingPassword = false
 
     var body: some View {
         ScrollView {
@@ -90,6 +91,11 @@ struct AuthView: View {
                     Text(isSignUp ? "Already have an account? Sign in" : "Need an account? Sign up")
                         .font(.subheadline.weight(.bold))
                 }
+
+                if !isSignUp {
+                    Button("Forgot password?") { isResettingPassword = true }
+                        .font(.subheadline.weight(.bold))
+                }
             }
             .foregroundStyle(Color.marketInk)
             .frame(maxWidth: 420)
@@ -107,6 +113,7 @@ struct AuthView: View {
             }
         }
         .background(Color.marketSky.ignoresSafeArea())
+        .sheet(isPresented: $isResettingPassword) { ResetPasswordView(email: email) }
     }
 
     private var trimmedName: String {

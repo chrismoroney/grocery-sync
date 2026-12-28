@@ -369,3 +369,28 @@ test('any member can rename a group, even mid-trip', async () => {
   await refused(rename(bob, 'x'.repeat(101)));
   assert.equal((await see()).name, 'Beach House');
 });
+
+test('a forgotten password is changed with an emailed code that works once', async () => {
+  const email = `forgetful-${randomUUID()}@example.com`;
+  const client = createClient(env.API_URL, env.PUBLISHABLE_KEY ?? env.ANON_KEY, { auth: { persistSession: false } });
+  await ok(client.auth.signUp({ email, password: 'old-password' }));
+  await ok(client.auth.signOut());
+  await ok(client.auth.resetPasswordForEmail(email));
+
+  const mail = env.MAILPIT_URL ?? env.INBUCKET_URL;
+  let found;
+  for (let tries = 0; !found && tries < 40; tries++) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    found = (await (await fetch(`${mail}/api/v1/search?query=${encodeURIComponent(`to:${email}`)}`)).json()).messages[0];
+  }
+  assert.equal(found.Subject, 'Your GrocerySync code');
+  const { HTML: html } = await (await fetch(`${mail}/api/v1/message/${found.ID}`)).json();
+  const [, token] = html.match(/>(\d{6,10})</);
+
+  await refused(client.auth.verifyOtp({ email, token: token === '000000' ? '111111' : '000000', type: 'recovery' }));
+  await ok(client.auth.verifyOtp({ email, token, type: 'recovery' }));
+  await ok(client.auth.updateUser({ password: 'new-password' }));
+  await refused(client.auth.verifyOtp({ email, token, type: 'recovery' }));
+  await refused(client.auth.signInWithPassword({ email, password: 'old-password' }));
+  await ok(client.auth.signInWithPassword({ email, password: 'new-password' }));
+});

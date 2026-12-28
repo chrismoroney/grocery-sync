@@ -23,6 +23,22 @@ In **Authentication → Sign In / Providers → Email**, turn off **Confirm emai
 built-in email service only delivers to the project's own team, so family members would
 never get a confirmation email.
 
+## Turning on password reset emails
+
+**Forgot password?** emails a code. Until these steps are done, only members of the Supabase
+project's own team can get one, and the email won't show the code.
+
+1. Create a Gmail account just for the app. Don't use a personal one: the password in step 3
+   gives access to the whole mailbox.
+2. Turn on [2-Step Verification](https://myaccount.google.com/security) for it.
+3. Create an [app password](https://myaccount.google.com/apppasswords) and copy it. Never commit it.
+4. In Supabase's [SMTP settings](https://supabase.com/dashboard/project/igdtvnadlqvxbvflmbuw/auth/smtp), turn on
+   custom SMTP: host `smtp.gmail.com`, port `465`, the Gmail address as both sender and username,
+   and the app password as the password.
+5. In [email templates](https://supabase.com/dashboard/project/igdtvnadlqvxbvflmbuw/auth/templates), open the reset
+   password one. Set the subject to `Your GrocerySync code` and paste in
+   `supabase/templates/recovery.html`.
+
 ## Turning on push notifications
 
 The app can notify the group when someone gets to the store and when they ring last call.

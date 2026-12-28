@@ -8,6 +8,10 @@ major_version = 17
 enable_signup = true
 enable_confirmations = false
 
+[auth.email.template.recovery]
+subject = "Your GrocerySync code"
+content_path = "./supabase/templates/recovery.html"
+
 [functions.announce]
 # The function checks who is calling itself.
 verify_jwt = false
