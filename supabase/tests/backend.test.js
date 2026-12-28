@@ -394,3 +394,37 @@ test('a forgotten password is changed with an emailed code that works once', asy
   await refused(client.auth.signInWithPassword({ email, password: 'old-password' }));
   await ok(client.auth.signInWithPassword({ email, password: 'new-password' }));
 });
+
+test('deleting an account leaves shared lists alone and closes empty groups', async () => {
+  const email = `leaver-${randomUUID()}@example.com`;
+  const client = createClient(env.API_URL, env.PUBLISHABLE_KEY ?? env.ANON_KEY, { auth: { persistSession: false } });
+  clients.push(client);
+  client.uid = (await ok(client.auth.signUp({ email, password: 'correct-horse', options: { data: { name: 'Leaver' } } }))).user.id;
+  const shared = await ok(client.rpc('create_group', { group_name: 'Shared' }));
+  const { invite_code: code } = await ok(client.from('groups').select('invite_code').eq('id', shared).single());
+  await ok(bob.rpc('join_group', { code }));
+  const alone = await ok(client.rpc('create_group', { group_name: 'Alone' }));
+  const { invite_code: aloneCode } = await ok(client.from('groups').select('invite_code').eq('id', alone).single());
+  const item = { ...newItem(client, 'Plums'), group_id: shared };
+  await ok(client.from('items').insert(item));
+  await ok(client.from('groups')
+    .update({ shopper_id: client.uid, shopping_started_at: new Date().toISOString() }).eq('id', shared));
+
+  await refused(createClient(env.API_URL, env.PUBLISHABLE_KEY ?? env.ANON_KEY).rpc('delete_account'));
+  await ok(client.rpc('delete_account'));
+
+  const left = await ok(bob.from('groups')
+    .select('created_by,shopper_id,shopping_started_at,group_members(user_id),items(id,created_by)').eq('id', shared).single());
+  assert.deepEqual(left, {
+    created_by: bob.uid, shopper_id: null, shopping_started_at: null,
+    group_members: [{ user_id: bob.uid }], items: [{ id: item.id, created_by: null }],
+  });
+  await refused(bob.rpc('join_group', { code: aloneCode }));
+  // Their old session is still valid for a while, but no use.
+  assert.deepEqual(await ok(client.from('groups').select('id')), []);
+  await refused(client.rpc('join_group', { code }));
+  await refused(client.rpc('create_group', { group_name: 'Ghost' }));
+  await refused(client.auth.signInWithPassword({ email, password: 'correct-horse' }));
+  await ok(client.auth.signUp({ email, password: 'correct-horse' })); // the email can be used again
+  assert.equal((await items(alice)).length > 0, true, 'other groups are untouched');
+});
