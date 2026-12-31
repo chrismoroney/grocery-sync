@@ -46,7 +46,7 @@ private struct GroceryListView: View {
 
     private var shopper: UUID? { group.activeShopper() }
     private var isShopping: Bool { shopper == store.userId }
-    /// Questions from the shopper come first, so nobody misses them.
+    /// Questions from the shopper come first in their section, so they're harder to miss.
     private var toGet: [GroceryItem] {
         let left = group.items.filter { !$0.isChecked && group.outStatus(of: $0) != .skip }
         guard !isShopping else { return left }
@@ -76,9 +76,18 @@ private struct GroceryListView: View {
             }
             .marketRow()
 
-            ForEach(toGet) { row(for: $0, isNew: newItemIds.contains($0.id)) }
-                .onDelete { offsets in store.delete(offsets.map { toGet[$0] }, from: group.id) }
-                .marketRow()
+            ForEach(StoreSection.shelves(for: toGet, in: group)) { shelf in
+                Text(shelf.section.title)
+                    .font(.subheadline.weight(.heavy))
+                    .foregroundStyle(Color.marketInkSoft)
+                    .padding(.top, 6)
+                    .accessibilityAddTraits(.isHeader)
+                    .marketRow()
+
+                ForEach(shelf.items) { row(for: $0, isNew: newItemIds.contains($0.id)) }
+                    .onDelete { offsets in store.delete(offsets.map { shelf.items[$0] }, from: group.id) }
+                    .marketRow()
+            }
 
             if !skipped.isEmpty {
                 Text("Skipping this time")

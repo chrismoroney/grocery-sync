@@ -9,30 +9,11 @@ import Foundation
 nonisolated enum GroceryEmoji {
     static let fallback = "🛍️"
 
-    /// The longest matching entry wins, so "peanut butter" isn't shown as butter.
     static func emoji(for name: String) -> String {
-        let text = normalized(name)
-        return entries.first { text.contains($0.key) }?.emoji ?? fallback
+        matcher.match(name) ?? fallback
     }
 
-    /// Lowercase singular words with a space on both sides, so only whole words match.
-    private static func normalized(_ text: String) -> String {
-        let words = text.lowercased().split { !$0.isLetter }.map { singular(String($0)) }
-        return " " + words.joined(separator: " ") + " "
-    }
-
-    private static func singular(_ word: String) -> String {
-        guard word.count > 3, word.hasSuffix("s"), !word.hasSuffix("ss") else { return word }
-        if word.hasSuffix("ies") { return word.dropLast(3) + "y" }
-        if ["oes", "ches", "shes", "xes", "sses"].contains(where: word.hasSuffix) { return String(word.dropLast(2)) }
-        return String(word.dropLast())
-    }
-
-    private static let entries: [(key: String, emoji: String)] = catalog
-        .flatMap { emoji, names in
-            names.split(separator: ",").map { (key: normalized(String($0)), emoji: emoji) }
-        }
-        .sorted { ($0.key.count, $0.key) > ($1.key.count, $1.key) }
+    private static let matcher = ItemNameMatcher(catalog.map { (value: $0.key, names: $0.value) })
 
     private static let catalog: [String: String] = [
         // Fruit
