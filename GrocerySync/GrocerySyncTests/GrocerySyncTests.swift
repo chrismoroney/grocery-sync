@@ -147,4 +147,47 @@ struct GrocerySyncTests {
     func itemsGetFittingStickers(name: String, emoji: String) {
         #expect(GroceryEmoji.emoji(for: name) == emoji)
     }
+
+    @Test(arguments: [
+        ("Peanut butter", StoreSection.pantry), ("Butter", .dairy), ("Butter lettuce", .produce),
+        ("Ice cream", .frozen), ("Strawberry ice cream", .frozen), ("Sour cream", .dairy), ("Shaving cream", .household),
+        ("Orange juice", .snacksAndDrinks), ("Oranges", .produce), ("Eggplant", .produce), ("2 dozen EGGS", .dairy),
+        ("Strawberries", .produce), ("Frozen strawberries", .frozen), ("Strawberry yogurt", .dairy),
+        ("Tomatoes", .produce), ("Canned tomatoes", .pantry), ("Tomato soup", .pantry),
+        ("Chicken thighs", .meatAndFish), ("Chicken broth", .pantry), ("Chicken nuggets", .frozen),
+        ("Banana bread", .bakery), ("Hot dogs", .meatAndFish), ("Hot dog buns", .bakery), ("Dog food", .household),
+        ("Potato chips", .snacksAndDrinks), ("Chocolate milk", .dairy), ("Coconut milk", .pantry),
+        ("Baking soda", .pantry), ("Ginger ale", .snacksAndDrinks), ("Cookies", .snacksAndDrinks),
+        ("Paper towels", .household), ("Dish soap", .household), ("Surprise me", .other), ("", .other)
+    ])
+    func itemsGoInFittingSections(name: String, section: StoreSection) {
+        #expect(StoreSection.section(for: name) == section)
+    }
+
+    @Test func shelvesFollowTheStoreAndKeepTheOrderWithinASection() {
+        let names = ["Surprise me", "Soap", "Milk", "Bananas", "Ice cream", "Eggs", "Apples", "Peanut butter"]
+        let items = names.map {
+            GroceryItem(id: UUID(), groupId: UUID(), name: $0, isChecked: false, createdBy: family, createdAt: start)
+        }
+        let shelves = StoreSection.shelves(for: items, in: group(items: items))
+
+        #expect(shelves.map(\.section) == [.produce, .dairy, .pantry, .frozen, .household, .other])
+        #expect(shelves.map { $0.items.map(\.name) } == [
+            ["Bananas", "Apples"], ["Milk", "Eggs"], ["Peanut butter"], ["Ice cream"], ["Soap"], ["Surprise me"]
+        ])
+        #expect(StoreSection.shelves(for: [], in: group()).isEmpty)
+    }
+
+    @Test func swappedItemsAreShelvedByTheSwap() {
+        var milk = item(by: family, after: 0)
+        milk.outStatus = .swap
+        milk.swap = "Orange juice"
+        let trip = group(items: [milk])
+        let during = start.addingTimeInterval(60)
+
+        #expect(StoreSection.shelves(for: [milk], in: trip, at: during).map(\.section) == [.snacksAndDrinks])
+        // The swap is off once the trip is forgotten.
+        let later = start.addingTimeInterval(5 * 60 * 60)
+        #expect(StoreSection.shelves(for: [milk], in: trip, at: later).map(\.section) == [.dairy])
+    }
 }
