@@ -59,6 +59,8 @@ private struct GroceryListView: View {
     @State private var isCelebrating = false
     @State private var prompt: GroceryRow.Prompt?
     @State private var isRenaming = false
+    @State private var isArrangingSections = false
+    @AppStorage private var sectionOrder: SectionOrder?
     @State private var isConfirmingLeave = false
     @State private var isLeaving = false
     @State private var memberToRemove: GroupMember?
@@ -67,6 +69,11 @@ private struct GroceryListView: View {
     @FocusState private var isAddFieldFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
+
+    init(group: GroceryGroup) {
+        self.group = group
+        _sectionOrder = SectionOrder.storage(for: group.id)
+    }
 
     private var shopper: UUID? { group.activeShopper() }
     private var isShopping: Bool { shopper == store.userId }
@@ -115,7 +122,9 @@ private struct GroceryListView: View {
             }
             .marketRow()
 
-            ForEach(StoreSection.shelves(for: toGet, in: group)) { shelf in
+            ForEach(StoreSection.shelves(
+                for: toGet, in: group, order: sectionOrder?.sections ?? StoreSection.allCases
+            )) { shelf in
                 Text(shelf.section.title)
                     .font(.subheadline.weight(.heavy))
                     .foregroundStyle(Color.marketInkSoft)
@@ -162,6 +171,9 @@ private struct GroceryListView: View {
                 .padding(.top, 14)
                 .marketRow()
 
+            arrangeButton
+                .marketRow()
+
             HStack {
                 renameButton
                 leaveButton
@@ -184,6 +196,7 @@ private struct GroceryListView: View {
             }
         }
         .sheet(item: $prompt) { sheet(for: $0) }
+        .sheet(isPresented: $isArrangingSections) { ArrangeSectionsView(groupId: group.id) }
         .sheet(isPresented: $isRenaming) {
             TextPromptView(
                 title: "Rename this stall", hint: "Everyone in the group will see the new name.",
@@ -429,6 +442,14 @@ private struct GroceryListView: View {
         } catch {
             memberError = error.localizedDescription
         }
+    }
+
+    private var arrangeButton: some View {
+        Button("Arrange sections") { isArrangingSections = true }
+            .buttonStyle(.borderless)
+            .font(.subheadline.weight(.bold))
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .accessibilityHint("Puts the sections in the order you walk through your store.")
     }
 
     private var renameButton: some View {

@@ -5,8 +5,9 @@
 
 import Foundation
 
-/// A part of the store, in the order a shopper walks through it.
-nonisolated enum StoreSection: CaseIterable, Sendable {
+/// A part of the store, in the standard order a shopper walks through it. `SectionOrder` can
+/// change that order, and is saved with these names, so renaming one loses people's orders.
+nonisolated enum StoreSection: String, CaseIterable, Sendable {
     case produce, bakery, meatAndFish, dairy, pantry, frozen, snacksAndDrinks, household, other
 
     /// The things to get from one section.
@@ -35,13 +36,15 @@ nonisolated enum StoreSection: CaseIterable, Sendable {
     }
 
     /// Splits items by section, leaving out empty ones. Items keep their order within a section.
-    static func shelves(for items: [GroceryItem], in group: GroceryGroup, at date: Date = .now) -> [Shelf] {
+    static func shelves(
+        for items: [GroceryItem], in group: GroceryGroup, order: [StoreSection] = allCases, at date: Date = .now
+    ) -> [Shelf] {
         let bySection = Dictionary(grouping: items) { item in
             // A swap is what actually has to be found.
             let swap = group.outStatus(of: item, at: date) == .swap ? item.swap : nil
             return section(for: swap ?? item.name)
         }
-        return allCases.compactMap { section in
+        return order.compactMap { section in
             bySection[section].map { Shelf(section: section, items: $0) }
         }
     }

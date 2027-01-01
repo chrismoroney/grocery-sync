@@ -7,6 +7,7 @@
 
 import Foundation
 import Supabase
+import SwiftUI
 import Testing
 @testable import GrocerySync
 
@@ -390,6 +391,66 @@ struct GrocerySyncTests {
             ["Bananas", "Apples"], ["Milk", "Eggs"], ["Peanut butter"], ["Ice cream"], ["Soap"], ["Surprise me"]
         ])
         #expect(StoreSection.shelves(for: [], in: group()).isEmpty)
+    }
+
+    @Test func shelvesFollowTheArrangedOrder() {
+        let items = ["Bananas", "Milk", "Ice cream", "Surprise me"].map {
+            GroceryItem(id: UUID(), groupId: UUID(), name: $0, isChecked: false, createdBy: family, createdAt: start)
+        }
+        let order = SectionOrder(saved: [.other, .frozen, .bakery, .dairy, .produce])
+
+        // Everything else can be moved too, and empty sections stay hidden.
+        #expect(StoreSection.shelves(for: items, in: group(items: items), order: order.sections).map(\.section)
+            == [.other, .frozen, .dairy, .produce])
+    }
+
+    @Test func arrangedOrderSurvivesSaving() {
+        let order = SectionOrder(saved: StoreSection.allCases.reversed())
+        #expect(order.sections == StoreSection.allCases.reversed())
+        #expect(SectionOrder(rawValue: order.rawValue) == order)
+    }
+
+    @Test func sectionsAddedLaterShowUpInTheirStandardPlace() {
+        // Saving the standard order without a section stands in for a version that didn't have it yet.
+        for added in StoreSection.allCases {
+            let saved = StoreSection.allCases.filter { $0 != added }.map(\.rawValue).joined(separator: ",")
+            #expect(SectionOrder(rawValue: saved)?.sections == StoreSection.allCases)
+        }
+        // In another order, they come after the section they normally follow.
+        #expect(SectionOrder(rawValue: "other,household,frozen,dairy,meatAndFish,produce")?.sections == [
+            .other, .household, .frozen, .snacksAndDrinks, .dairy, .pantry, .meatAndFish, .produce, .bakery
+        ])
+    }
+
+    @Test(arguments: ["", ",", "dairy,", "dairy,produce,dairy", "dairy,nonsense,produce", "Dairy", "{\"a\":1}"])
+    func damagedOrderIsIgnored(saved: String) throws {
+        #expect(SectionOrder(rawValue: saved) == nil)
+
+        let suite = "test-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let groupId = UUID()
+        defaults.set(saved, forKey: SectionOrder.key(for: groupId))
+        #expect(SectionOrder.storage(for: groupId, in: defaults).wrappedValue == nil)
+        // Not even text.
+        defaults.set(["dairy": 1], forKey: SectionOrder.key(for: groupId))
+        #expect(SectionOrder.storage(for: groupId, in: defaults).wrappedValue == nil)
+    }
+
+    @Test func eachGroupHasItsOwnOrder() throws {
+        let suite = "test-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let (home, beach) = (UUID(), UUID())
+        let order = SectionOrder(saved: [.frozen, .dairy])
+
+        SectionOrder.storage(for: home, in: defaults).wrappedValue = order
+        #expect(SectionOrder.storage(for: home, in: defaults).wrappedValue == order)
+        #expect(SectionOrder.storage(for: beach, in: defaults).wrappedValue == nil)
+
+        // Back to the standard order.
+        SectionOrder.storage(for: home, in: defaults).wrappedValue = nil
+        #expect(defaults.object(forKey: SectionOrder.key(for: home)) == nil)
     }
 
     @Test func swappedItemsAreShelvedByTheSwap() {

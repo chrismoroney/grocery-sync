@@ -97,6 +97,9 @@ struct ScreenshotTests {
         try await save("villagers", style, NavigationStack {
             GroupDetailView(groupId: short.id)
         }.environmentObject(GroceryStore(previewing: [short], as: you)))
+        try await save("arrange-sections", style, ArrangeSectionsView(groupId: family.id))
+        try await save("arrange-sections-large-text", style, ArrangeSectionsView(groupId: family.id)
+            .dynamicTypeSize(.accessibility3))
         let bought = family
         let emptied = GroceryStore(previewing: [bought], as: you)
         emptied.delete(bought.items.filter(\.isChecked), from: bought.id)
