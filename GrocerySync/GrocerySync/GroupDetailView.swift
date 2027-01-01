@@ -56,6 +56,9 @@ private struct GroceryListView: View {
     }
     private var skipped: [GroceryItem] { group.items.filter { group.outStatus(of: $0) == .skip } }
     private var inBasket: [GroceryItem] { group.items.filter(\.isChecked) }
+    private var undoable: WaitingDelete? {
+        store.waitingDelete?.groupId == group.id ? store.waitingDelete : nil
+    }
 
     var body: some View {
         let newItemIds = group.newItemIds()
@@ -134,6 +137,11 @@ private struct GroceryListView: View {
         .scrollDismissesKeyboard(.interactively)
         .animation(reduceMotion ? nil : .bouncy(duration: 0.35), value: group.items)
         .safeAreaInset(edge: .bottom, spacing: 0) { addBar }
+        .onChange(of: undoable) { _, delete in
+            if let delete { announce(delete) }
+        }
+        // The bar goes away with the list, so there's nothing left to wait for.
+        .onDisappear { store.sendWaitingDelete() }
         .marketScreen(title: group.name, awning: Village.awning(for: group.id))
         .overlay {
             if isCelebrating {
@@ -415,11 +423,39 @@ private struct GroceryListView: View {
         }
     }
 
+    /// Sits above the add field, and the list makes room for it.
+    private func undoBar(_ delete: WaitingDelete) -> some View {
+        HStack(spacing: 12) {
+            Text(delete.message)
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(Color.marketInk)
+                .lineLimit(2)
+                .truncationMode(.middle)
+            Spacer(minLength: 0)
+            Button("Undo") { store.undoDelete() }
+                .buttonStyle(ChunkyButtonStyle(kind: .mint))
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 8)
+        .padding(.vertical, 6)
+        .marketCard()
+        .padding(.horizontal, 16)
+        .transition(.opacity)
+    }
+
+    private func announce(_ delete: WaitingDelete) {
+        var announcement = AttributedString("\(delete.message). Undo is above the add field.")
+        // Otherwise VoiceOver drops it when focus moves off the deleted row.
+        announcement.accessibilitySpeechAnnouncementPriority = .high
+        AccessibilityNotification.Announcement(announcement).post()
+    }
+
     /// Stays within thumb's reach while the list scrolls.
     private var addBar: some View {
         let usuals = isAddFieldFocused ? group.suggestedUsuals(matching: newItemName) : []
 
         return VStack(spacing: 10) {
+            if let undoable { undoBar(undoable) }
             if !usuals.isEmpty { usualsShelf(usuals) }
             addField
         }
@@ -427,6 +463,7 @@ private struct GroceryListView: View {
         .padding(.bottom, 8)
         .background(Color.marketWood.ignoresSafeArea(edges: .bottom))
         .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: usuals)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: undoable)
     }
 
     /// One tap adds something the group buys a lot.

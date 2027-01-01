@@ -17,12 +17,17 @@ final class GroceryStore: ObservableObject {
     @Published private(set) var hasLoaded = false
     /// Why the list may be out of date, if it may be.
     @Published private(set) var syncProblem: String?
+    /// The last delete, for as long as it can be undone.
+    @Published private(set) var waitingDelete: WaitingDelete?
 
     let userId: UUID
 
     private struct SavedState: Codable {
         var serverGroups: [GroceryGroup] = []
         var pending: [PendingChange] = []
+        /// Kept out of `pending`, so it doesn't hold up later changes and undoing it
+        /// can't remove a change that is being sent.
+        var waitingDelete: WaitingDelete?
     }
 
     private var state = SavedState()
@@ -31,27 +36,47 @@ final class GroceryStore: ObservableObject {
     private var needsAnotherSync = false
     private var listeners: [UUID: Task<Void, Never>] = [:]
     private let fileURL: URL
+    private let undoWindow: Duration
+    private var undoTimer: Task<Void, Never>?
+    /// Never contacts the server, for previews and tests.
+    private let staysOffline: Bool
 
-    init(userId: UUID, directory: URL = .applicationSupportDirectory) {
+    init(
+        userId: UUID, directory: URL = .applicationSupportDirectory,
+        undoWindow: Duration = .seconds(6), staysOffline: Bool = false
+    ) {
         self.userId = userId
+        self.undoWindow = undoWindow
+        self.staysOffline = staysOffline
         fileURL = directory.appending(path: "groceries-\(userId.uuidString).json")
         if let data = try? Data(contentsOf: fileURL),
            let saved = try? JSONDecoder().decode(SavedState.self, from: data) {
             state = saved
+            // The app closed before this was sent. It's too late to undo now.
+            queueWaitingDelete()
             hasLoaded = !saved.serverGroups.isEmpty
             refreshGroups()
         }
     }
 
     #if DEBUG
-    /// A store with made-up groups, for previews and screenshots.
-    init(previewing groups: [GroceryGroup], as userId: UUID) {
+    /// A store with made-up groups, for previews, screenshots and tests.
+    init(
+        previewing groups: [GroceryGroup], as userId: UUID,
+        directory: URL = .temporaryDirectory.appending(path: "preview-\(UUID().uuidString)"),
+        undoWindow: Duration = .seconds(6)
+    ) {
         self.userId = userId
-        fileURL = .temporaryDirectory.appending(path: "preview-\(UUID().uuidString).json")
+        self.undoWindow = undoWindow
+        staysOffline = true
+        fileURL = directory.appending(path: "groceries-\(userId.uuidString).json")
         state.serverGroups = groups
         hasLoaded = true
         refreshGroups()
     }
+
+    /// What is queued for the server, in order.
+    var queuedActions: [PendingChange.Action] { state.pending.map(\.action) }
     #endif
 
     // MARK: - Changes to the list
@@ -67,8 +92,47 @@ final class GroceryStore: ObservableObject {
         enqueue(.setChecked(itemId: item.id, isChecked: !item.isChecked), in: item.groupId)
     }
 
+    /// Takes the items off the list now, but tells the server only once it's too late to
+    /// undo: the server counts checked items as bought when they are deleted.
     func delete(_ items: [GroceryItem], from groupId: UUID) {
-        enqueue(.delete(itemIds: items.map(\.id)), in: groupId)
+        guard let first = items.first else { return }
+        // Only the latest delete can be undone.
+        sendWaitingDelete()
+
+        let isSwapped = groups.first { $0.id == groupId }?.outStatus(of: first) == .swap
+        let name = isSwapped ? first.swap ?? first.name : first.name
+        state.waitingDelete = WaitingDelete(
+            groupId: groupId, itemIds: items.map(\.id),
+            message: items.count == 1 ? "\(name) deleted" : "\(items.count) items cleared"
+        )
+        stateChanged()
+        undoTimer = Task { [weak self, undoWindow] in
+            try? await Task.sleep(for: undoWindow)
+            if !Task.isCancelled { self?.sendWaitingDelete() }
+        }
+    }
+
+    func undoDelete() {
+        guard state.waitingDelete != nil else { return }
+        undoTimer?.cancel()
+        state.waitingDelete = nil
+        stateChanged()
+    }
+
+    /// Stops waiting for an undo.
+    func sendWaitingDelete() {
+        guard queueWaitingDelete() else { return }
+        stateChanged()
+        Task { await sync() }
+    }
+
+    /// Returns false if there wasn't one.
+    @discardableResult private func queueWaitingDelete() -> Bool {
+        guard let delete = state.waitingDelete else { return false }
+        undoTimer?.cancel()
+        state.waitingDelete = nil
+        state.pending.append(delete.change)
+        return true
     }
 
     /// An empty note removes it.
@@ -87,6 +151,8 @@ final class GroceryStore: ObservableObject {
     }
 
     func forget(_ usual: Usual, in groupId: UUID) {
+        // Emptying the basket teaches the server usuals, so that has to reach it first.
+        queueWaitingDelete()
         enqueue(.forgetUsual(key: usual.key), in: groupId)
     }
 
@@ -129,7 +195,7 @@ final class GroceryStore: ObservableObject {
     /// The server deletes the group if nobody is left in it.
     func leaveGroup(_ groupId: UUID) async throws {
         // Anything still waiting to be sent would be refused afterwards.
-        await sync()
+        await sendEverything()
         try await Backend.client.rpc("leave_group", params: ["target_group": groupId]).execute()
         state.serverGroups.removeAll { $0.id == groupId }
         stateChanged()
@@ -145,7 +211,7 @@ final class GroceryStore: ObservableObject {
     /// Deletes the account on the server and this phone's copy of its lists. Sign out afterwards.
     func deleteAccount() async throws {
         // The rest of the group still wants anything waiting to be sent.
-        await sync()
+        await sendEverything()
         try await Backend.client.rpc("delete_account").execute()
         isDeleted = true
         try? FileManager.default.removeItem(at: fileURL)
@@ -164,7 +230,18 @@ final class GroceryStore: ObservableObject {
         listeners = [:]
     }
 
+    /// Sends all changes, including a delete that could still be undone. Unlike `sync`, this
+    /// waits for a sync that is already running.
+    func sendEverything() async {
+        if queueWaitingDelete() { stateChanged() }
+        await sync()
+        while isSyncing, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
     func sync() async {
+        guard !staysOffline else { return }
         guard !isSyncing else {
             needsAnotherSync = true
             return
@@ -359,7 +436,9 @@ final class GroceryStore: ObservableObject {
     private func refreshGroups() {
         var groups = state.serverGroups
         for change in state.pending { change.apply(to: &groups) }
+        state.waitingDelete?.change.apply(to: &groups)
         for index in groups.indices { groups[index].items.sort { $0.createdAt < $1.createdAt } }
         if groups != self.groups { self.groups = groups }
+        if state.waitingDelete != waitingDelete { waitingDelete = state.waitingDelete }
     }
 }

@@ -133,6 +133,108 @@ struct GrocerySyncTests {
         #expect(groups[0].items[1].outStatus == nil)
     }
 
+    /// A list with milk and eggs in the basket, and a folder to reopen it from.
+    private func storeToDeleteFrom(
+        undoWindow: Duration = .seconds(60)
+    ) -> (store: GroceryStore, group: GroceryGroup, directory: URL) {
+        var milk = item(by: family, after: 0, isChecked: true)
+        milk.note = "2 cartons"
+        milk.outStatus = .swap
+        milk.swap = "Oat milk"
+        var eggs = item(by: shopper, after: 1, isChecked: true)
+        eggs.name = "Eggs"
+        let group = group(items: [milk, eggs])
+        let directory = URL.temporaryDirectory.appending(path: "delete-test-\(UUID().uuidString)")
+        let store = GroceryStore(previewing: [group], as: shopper, directory: directory, undoWindow: undoWindow)
+        return (store, group, directory)
+    }
+
+    @Test func undoingADeletePutsEverythingBackAndSendsNothing() async throws {
+        let (store, group, directory) = storeToDeleteFrom(undoWindow: .milliseconds(100))
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        store.delete(group.items, from: group.id)
+        #expect(store.groups[0].items.isEmpty)
+        #expect(store.waitingDelete?.message == "2 items cleared")
+        #expect(store.queuedActions.isEmpty)
+
+        store.undoDelete()
+        #expect(store.waitingDelete == nil)
+        #expect(store.groups == [group]) // Notes, swaps and who added things included.
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(store.queuedActions.isEmpty)
+        let reopened = GroceryStore(userId: shopper, directory: directory, staysOffline: true)
+        #expect(reopened.groups == [group])
+        #expect(reopened.queuedActions.isEmpty)
+    }
+
+    @Test func aDeleteGoesThroughOnceTheBarIsGone() async throws {
+        let (store, group, directory) = storeToDeleteFrom(undoWindow: .milliseconds(100))
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let eggs = group.items[1]
+
+        store.delete([eggs], from: group.id)
+        #expect(store.waitingDelete?.message == "Eggs deleted")
+        #expect(store.queuedActions.isEmpty)
+        for _ in 0..<100 where store.waitingDelete != nil {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(store.waitingDelete == nil)
+        #expect(store.queuedActions == [.delete(itemIds: [eggs.id])])
+
+        store.undoDelete() // Too late.
+        #expect(store.queuedActions == [.delete(itemIds: [eggs.id])])
+        #expect(store.groups[0].items == [group.items[0]])
+    }
+
+    @Test func aDeleteLeftWaitingWhenTheAppClosesIsSentNextTime() {
+        let (store, group, directory) = storeToDeleteFrom()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let milk = group.items[0]
+
+        store.delete([milk], from: group.id)
+        #expect(store.waitingDelete?.message == "Oat milk deleted") // The name on the list.
+
+        let reopened = GroceryStore(userId: shopper, directory: directory, staysOffline: true)
+        #expect(reopened.waitingDelete == nil)
+        #expect(reopened.queuedActions == [.delete(itemIds: [milk.id])])
+        #expect(reopened.groups[0].items == [group.items[1]])
+    }
+
+    @Test func otherChangesKeepTheirOrderAroundAWaitingDelete() {
+        let (store, group, directory) = storeToDeleteFrom()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let milk = group.items[0], eggs = group.items[1]
+        let deleteMilk = PendingChange.Action.delete(itemIds: [milk.id])
+        let deleteEggs = PendingChange.Action.delete(itemIds: [eggs.id])
+        let note = PendingChange.Action.setNote(itemId: eggs.id, note: "Free range")
+
+        // Later changes don't wait for the delete.
+        store.delete([milk], from: group.id)
+        store.setNote("Free range", on: eggs)
+        #expect(store.queuedActions == [note])
+
+        // Another delete sends the first, and only the second can be undone.
+        store.delete([eggs], from: group.id)
+        #expect(store.queuedActions == [note, deleteMilk])
+        #expect(store.waitingDelete?.itemIds == [eggs.id])
+
+        // Otherwise the delete would teach the server the usual again.
+        store.forget(Usual(name: "Eggs", key: "eggs", timesBought: 3, lastBoughtAt: start), in: group.id)
+        #expect(store.queuedActions == [note, deleteMilk, deleteEggs, .forgetUsual(key: "eggs")])
+        #expect(store.waitingDelete == nil)
+    }
+
+    @Test func goingToTheBackgroundStopsWaiting() async {
+        let (store, group, directory) = storeToDeleteFrom()
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        store.delete(group.items, from: group.id)
+        await store.sendEverything()
+        #expect(store.waitingDelete == nil)
+        #expect(store.queuedActions == [.delete(itemIds: group.items.map(\.id))])
+    }
+
     @Test func onlyRefusedChangesAreDropped() {
         #expect(GroceryStore.isPermanent(PostgrestError(code: "23514", message: "bad name")))
         #expect(GroceryStore.isPermanent(PostgrestError(code: "42501", message: "not allowed")))

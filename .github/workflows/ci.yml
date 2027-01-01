@@ -44,6 +44,10 @@ jobs:
       run:
         working-directory: supabase/tests
     steps:
+      # Outgoing connections can otherwise be given one of these, and then Supabase can't start.
+      - name: Keep Supabase's ports free
+        working-directory: /
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329,54399
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
