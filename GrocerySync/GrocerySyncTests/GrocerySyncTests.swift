@@ -301,6 +301,83 @@ struct GrocerySyncTests {
         #expect(group(items: [bought, needed]).uncheckedItem(named: "Milk") == needed)
     }
 
+    @Test(arguments: [
+        ("milk, eggs, bread", ["milk", "eggs", "bread"]), ("Milk", ["Milk"]), (" milk,, ,eggs, ", ["milk", "eggs"]),
+        ("milk\neggs\r\n\n  \nbread\n", ["milk", "eggs", "bread"]), ("milk, eggs\nbread", ["milk", "eggs", "bread"]),
+        ("- milk\n* eggs\n• bread\n– jam\n-rice\n+ tea", ["milk", "eggs", "bread", "jam", "rice", "tea"]),
+        ("- [ ] milk\n- [x] eggs\n[] bread\n☐ jam\n☑️ rice\n◦\ttea", ["milk", "eggs", "bread", "jam", "rice", "tea"]),
+        ("1. milk\n2) eggs\n10. 2 lemons\n4. [ ] bread\n5.jam", ["milk", "eggs", "2 lemons", "bread", "jam"]),
+        ("2 lemons, 12 eggs\n- 3 limes", ["2 lemons", "12 eggs", "3 limes"]),
+        ("1.5 l milk\n1,5 l juice\n2% milk\n7-Up", ["1.5 l milk", "1,5 l juice", "2% milk", "7-Up"]),
+        ("-\n1.\n- [ ]\nmilk", ["milk"]), ("half-and-half", ["half-and-half"]), ("牛乳、卵", ["牛乳", "卵"]),
+        ("", []), (" , \n,", [])
+    ])
+    func textIsSplitIntoNames(text: String, names: [String]) {
+        #expect(ItemSplitter.names(in: text) == names)
+    }
+
+    @Test func textCanStayOneName() {
+        #expect(ItemSplitter.singleName(in: " Tomatoes, canned ") == "Tomatoes, canned")
+        #expect(ItemSplitter.singleName(in: "- milk,\n- 2 lemons\n\n") == "milk, 2 lemons")
+    }
+
+    @Test func splitNamesKeepTheLengthLimit() {
+        let long = String(repeating: "a", count: 250)
+        #expect(ItemSplitter.names(in: "milk, \(long)") == ["milk", String(long.prefix(200))])
+        #expect(ItemSplitter.singleName(in: "milk, \(long)").count == 200)
+    }
+
+    @Test(arguments: [
+        ("milk", "milk\n", "milk"), ("milk\neggs", "milk\neg\ngs", "milk\neggs"), ("milk\n", "milk\n\n", "milk\n"),
+        // Corrected on the way.
+        ("milk, tomatos", "milk, tomatoes\n", "milk, tomatoes"), ("tomatoe", "tomatoes\n", "tomatoes"),
+        // Typed, deleted or pasted.
+        ("", "milk\n", nil), ("", "milk\neggs", nil), ("milk, ", "milk, eggs\n", nil), ("milk", "milks", nil),
+        ("milk\n", "milk", nil), ("milk", "milk\neggs\n", nil)
+    ])
+    func onlyTheReturnKeySubmits(old: String, new: String, submitted: String?) {
+        #expect(ItemSplitter.submittedText(from: old, to: new) == submitted)
+    }
+
+    @Test func addingSeveralSkipsWhatIsListedOrRepeated() {
+        let bought = item(by: family, after: 0, isChecked: true)
+        let needed = item(by: family, after: 1)
+        let names = ["Eggs", "milk", "Bread", "egg"]
+
+        let new = group(items: [needed]).newItems(from: names)
+        #expect(new == NewItems(names: ["Eggs", "Bread"], skippedCount: 2))
+        #expect(new.question == "Add 2 items?")
+        #expect(new.result == "2 added, 2 skipped")
+        // Milk in the basket can be needed again.
+        #expect(group(items: [bought]).newItems(from: names).names == ["Eggs", "milk", "Bread"])
+        #expect(group(items: [needed]).newItems(from: ["milk", "Milk"]) == NewItems(skippedCount: 2))
+    }
+
+    @Test func addingSeveralStopsAtFifty() {
+        let names = (1...60).map { "Thing \($0)" }
+        let new = group(items: [item(by: family, after: 0)]).newItems(from: ["Milk"] + names)
+        #expect(new == NewItems(names: Array(names.prefix(50)), skippedCount: 1, leftover: Array(names.suffix(10))))
+        #expect(group().newItems(from: Array(names.prefix(50))).leftover.isEmpty)
+    }
+
+    @Test func severalItemsAreSavedOfflineInTheOrderTyped() {
+        let (store, group, directory) = storeToDeleteFrom()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let names = (1...50).map { "Thing \($0)" }
+
+        store.addItems(named: names, to: group.id)
+        let reopened = GroceryStore(userId: shopper, directory: directory, staysOffline: true)
+        for store in [store, reopened] {
+            let added = store.groups[0].items.filter { !$0.isChecked }
+            #expect(added.map(\.name) == names)
+            #expect(added.allSatisfy { $0.createdBy == shopper })
+            // Still in order once the server has them, which is only sent milliseconds.
+            let sent = added.map { Int(($0.createdAt.timeIntervalSince1970 * 1000).rounded(.down)) }
+            #expect(zip(sent, sent.dropFirst()).allSatisfy { $0 < $1 })
+            #expect(store.queuedActions == added.map { .add($0) })
+        }
+    }
+
     @Test func shelvesFollowTheStoreAndKeepTheOrderWithinASection() {
         let names = ["Surprise me", "Soap", "Milk", "Bananas", "Ice cream", "Eggs", "Apples", "Peanut butter"]
         let items = names.map {

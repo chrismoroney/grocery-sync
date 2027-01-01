@@ -44,7 +44,16 @@ private struct GroceryListView: View {
         var message: String { "“\(item.name)” is already on the list" }
     }
 
+    /// Says how adding several things went, if some were left out.
+    private struct Notice: Equatable {
+        let id = UUID()
+        let message: String
+    }
+
     @State private var newItemName = ""
+    /// What is being asked about before adding several things.
+    @State private var newItems: NewItems?
+    @State private var notice: Notice?
     @State private var duplicate: Duplicate?
     @State private var highlightedItemId: UUID?
     @State private var isCelebrating = false
@@ -498,6 +507,9 @@ private struct GroceryListView: View {
                     duplicate = nil
                 }
             }
+            if let notice {
+                messageBar(notice.message, button: "OK") { self.notice = nil }
+            }
             if !usuals.isEmpty { usualsShelf(usuals) }
             addField
         }
@@ -507,6 +519,24 @@ private struct GroceryListView: View {
         .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: usuals)
         .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: undoable)
         .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: currentDuplicate)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: notice)
+        .task(id: notice) {
+            guard notice != nil else { return }
+            try? await Task.sleep(for: .seconds(isVoiceOverOn ? 20 : 6))
+            if !Task.isCancelled { notice = nil }
+        }
+        .alert(
+            newItems?.question ?? "", isPresented: Binding { newItems != nil } set: { if !$0 { newItems = nil } },
+            presenting: newItems
+        ) { new in
+            if !new.names.isEmpty {
+                Button(new.names.count == 1 ? "Add 1 item" : "Add \(new.names.count) separately", action: addSeparately)
+            }
+            Button("Add as one item") { addOne(ItemSplitter.singleName(in: newItemName)) }
+            Button("Cancel", role: .cancel) {}
+        } message: { new in
+            Text(new.details)
+        }
     }
 
     /// One tap adds something the group buys a lot.
@@ -554,12 +584,23 @@ private struct GroceryListView: View {
 
     private var addField: some View {
         HStack(spacing: 10) {
-            TextField("What do we need?", text: $newItemName, prompt: .marketPrompt("What do we need?"))
+            // A field with a single line would turn the line breaks in a pasted list into spaces.
+            TextField(
+                "What do we need?", text: $newItemName, prompt: .marketPrompt("What do we need?"), axis: .vertical
+            )
+                .lineLimit(1...4)
                 .focused($isAddFieldFocused)
                 .submitLabel(.done)
-                .onSubmit(addItem)
+                .onSubmit(addTyped)
+                // The return key adds a line break here instead of submitting.
+                .onChange(of: newItemName) { old, new in
+                    guard let text = ItemSplitter.submittedText(from: old, to: new) else { return }
+                    newItemName = text
+                    addTyped()
+                }
+                .padding(.vertical, 10)
                 .marketField()
-            Button("Add", action: addItem)
+            Button("Add", action: addTyped)
                 .buttonStyle(ChunkyButtonStyle())
                 .disabled(trimmedName.isEmpty)
         }
@@ -570,15 +611,37 @@ private struct GroceryListView: View {
         newItemName.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private func addItem() {
-        guard !trimmedName.isEmpty else { return }
-        // The server refuses names longer than this.
-        if add(String(trimmedName.prefix(200))) { isAddFieldFocused = true }
+    private func addTyped() {
+        let names = ItemSplitter.names(in: newItemName)
+        if names.count > 1 {
+            // The text stays in the field until there's an answer.
+            newItems = group.newItems(from: names)
+        } else if let name = names.first {
+            addOne(name)
+        } else {
+            newItemName = ""
+        }
+    }
+
+    private func addOne(_ name: String) {
+        if add(name) { isAddFieldFocused = true }
+    }
+
+    private func addSeparately() {
+        // The list may have changed since the question was asked.
+        let new = group.newItems(from: ItemSplitter.names(in: newItemName))
+        store.addItems(named: new.names, to: group.id)
+        newItemName = new.leftover.joined(separator: "\n")
+        duplicate = nil
+        notice = new.skippedCount > 0 || !new.leftover.isEmpty ? Notice(message: new.result) : nil
+        announce(new.result)
+        isAddFieldFocused = true
     }
 
     /// Returns false if it's on the list already, and points that out instead.
     @discardableResult private func add(_ name: String) -> Bool {
         newItemName = ""
+        notice = nil
         if let item = group.uncheckedItem(named: name) {
             duplicate = Duplicate(name: name, item: item)
             // The keyboard leaves too little room to see the item.

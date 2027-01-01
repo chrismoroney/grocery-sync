@@ -82,10 +82,20 @@ final class GroceryStore: ObservableObject {
     // MARK: - Changes to the list
 
     func addItem(named name: String, to groupId: UUID) {
-        let item = GroceryItem(
-            id: UUID(), groupId: groupId, name: name, isChecked: false, createdBy: userId, createdAt: Date()
-        )
-        enqueue(.add(item), in: groupId)
+        addItems(named: [name], to: groupId)
+    }
+
+    /// Adds them in this order.
+    func addItems(named names: [String], to groupId: UUID) {
+        let now = Date()
+        let actions = names.enumerated().map { index, name in
+            PendingChange.Action.add(GroceryItem(
+                id: UUID(), groupId: groupId, name: name, isChecked: false, createdBy: userId,
+                // The list is sorted by time, and the server is sent whole milliseconds.
+                createdAt: now.addingTimeInterval(Double(index) * 0.002)
+            ))
+        }
+        enqueue(actions, in: groupId)
     }
 
     func toggle(_ item: GroceryItem) {
@@ -169,7 +179,12 @@ final class GroceryStore: ObservableObject {
     }
 
     private func enqueue(_ action: PendingChange.Action, in groupId: UUID) {
-        state.pending.append(PendingChange(groupId: groupId, action: action))
+        enqueue([action], in: groupId)
+    }
+
+    private func enqueue(_ actions: [PendingChange.Action], in groupId: UUID) {
+        guard !actions.isEmpty else { return }
+        state.pending += actions.map { PendingChange(groupId: groupId, action: $0) }
         stateChanged()
         Task { await sync() }
     }
