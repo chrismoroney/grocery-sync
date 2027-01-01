@@ -110,6 +110,9 @@ struct ScreenshotTests {
         try await save("duplicate", style, NavigationStack {
             GroupDetailView(groupId: long.id)
         }.environmentObject(GroceryStore(previewing: [long], as: you)), isTyping: true, submitting: "pastas")
+        try await save("add-several", style, NavigationStack {
+            GroupDetailView(groupId: long.id)
+        }.environmentObject(GroceryStore(previewing: [long], as: you)), isTyping: true, submitting: "- [ ] 2 lemons\n- [ ] milk\n- [ ] eggs")
         // Pushed, so the back button is in the picture.
         try await save("list", style, NavigationStack(path: .constant([family.id])) {
             Color.clear.navigationDestination(for: UUID.self) { GroupDetailView(groupId: $0) }
@@ -137,12 +140,16 @@ struct ScreenshotTests {
             field.insertText(text)
             try await Task.sleep(for: .seconds(0.3))
             // What the return key sends.
-            field.sendActions(for: .editingDidEndOnExit)
+            field.insertText("\n")
             try await Task.sleep(for: .seconds(1.5))
         }
 
         let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            // Alerts are in a window of their own.
+            for other in scene.windows where other !== window && !other.isHidden && other.windowLevel > window.windowLevel {
+                other.drawHierarchy(in: other.bounds, afterScreenUpdates: true)
+            }
         }
         let directory = try #require(ProcessInfo.processInfo.environment["SCREENSHOT_DIR"])
         try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
@@ -150,7 +157,7 @@ struct ScreenshotTests {
         try #require(image.pngData()).write(to: URL(filePath: directory).appending(path: file))
     }
 
-    private func textField(in view: UIView) -> UITextField? {
-        view as? UITextField ?? view.subviews.lazy.compactMap { textField(in: $0) }.first
+    private func textField(in view: UIView) -> UITextView? {
+        view as? UITextView ?? view.subviews.lazy.compactMap { textField(in: $0) }.first
     }
 }
