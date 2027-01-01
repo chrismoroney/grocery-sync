@@ -168,6 +168,16 @@ nonisolated struct Usual: Codable, Identifiable, Equatable, Sendable {
     }
 }
 
+/// Items deleted on this phone that can still be brought back. The server hasn't been told.
+nonisolated struct WaitingDelete: Codable, Equatable, Sendable {
+    var groupId: UUID
+    var itemIds: [UUID]
+    /// What was removed, such as "Milk deleted".
+    var message: String
+
+    var change: PendingChange { PendingChange(groupId: groupId, action: .delete(itemIds: itemIds)) }
+}
+
 /// Something done on this phone that the server may not have yet.
 nonisolated struct PendingChange: Codable, Equatable, Sendable {
     nonisolated enum Action: Codable, Equatable, Sendable {

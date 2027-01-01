@@ -97,6 +97,12 @@ struct ScreenshotTests {
         try await save("villagers", style, NavigationStack {
             GroupDetailView(groupId: short.id)
         }.environmentObject(GroceryStore(previewing: [short], as: you)))
+        let bought = family
+        let emptied = GroceryStore(previewing: [bought], as: you)
+        emptied.delete(bought.items.filter(\.isChecked), from: bought.id)
+        try await save("undo", style, NavigationStack {
+            GroupDetailView(groupId: bought.id)
+        }.environmentObject(emptied))
         // Pushed, so the back button is in the picture.
         try await save("list", style, NavigationStack(path: .constant([family.id])) {
             Color.clear.navigationDestination(for: UUID.self) { GroupDetailView(groupId: $0) }
