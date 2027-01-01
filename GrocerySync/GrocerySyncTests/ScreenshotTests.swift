@@ -103,13 +103,22 @@ struct ScreenshotTests {
         try await save("undo", style, NavigationStack {
             GroupDetailView(groupId: bought.id)
         }.environmentObject(emptied))
+        // Long enough that the match starts off screen.
+        let long = group("Moroney Family", id: "A0000000-0000-4000-8000-000000000001", shopper: nil, items: [
+            "Apples", "Bananas", "Carrots", "Bread", "Bagels", "Salmon", "Milk", "Butter", "Rice", "Pasta", "Ice cream", "Soap"
+        ].map { ($0, you, false) })
+        try await save("duplicate", style, NavigationStack {
+            GroupDetailView(groupId: long.id)
+        }.environmentObject(GroceryStore(previewing: [long], as: you)), isTyping: true, submitting: "pastas")
         // Pushed, so the back button is in the picture.
         try await save("list", style, NavigationStack(path: .constant([family.id])) {
             Color.clear.navigationDestination(for: UUID.self) { GroupDetailView(groupId: $0) }
         }.environmentObject(store))
     }
 
-    private func save(_ name: String, _ style: UIUserInterfaceStyle, _ view: some View, isTyping: Bool = false) async throws {
+    private func save(
+        _ name: String, _ style: UIUserInterfaceStyle, _ view: some View, isTyping: Bool = false, submitting text: String? = nil
+    ) async throws {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.overrideUserInterfaceStyle = style
@@ -121,6 +130,14 @@ struct ScreenshotTests {
         try await Task.sleep(for: .seconds(1.5))
         if isTyping {
             try #require(textField(in: window)).becomeFirstResponder()
+            try await Task.sleep(for: .seconds(1.5))
+        }
+        if let text {
+            let field = try #require(textField(in: window))
+            field.insertText(text)
+            try await Task.sleep(for: .seconds(0.3))
+            // What the return key sends.
+            field.sendActions(for: .editingDidEndOnExit)
             try await Task.sleep(for: .seconds(1.5))
         }
 

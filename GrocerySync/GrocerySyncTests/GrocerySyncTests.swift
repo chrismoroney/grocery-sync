@@ -266,6 +266,41 @@ struct GrocerySyncTests {
         #expect(StoreSection.section(for: name) == section)
     }
 
+    @Test(arguments: [
+        ("Milk", "milk"), ("Milk", "  MILK "), ("Oat milk", "oat   Milk"), ("Eggs", "egg"), ("Tomato", "tomatoes"),
+        ("Strawberries", "strawberry"), ("Cookie", "Cookies"), ("Pies", "pie"), ("Peaches", "Peach"),
+        ("Paper towels", "paper towel"), ("Hot dog buns", "hot dogs bun"), ("2% milk", "2% Milk"), ("Hummus", "hummus"),
+        ("牛乳", "牛乳")
+    ])
+    func sameThingIsAlreadyOnTheList(listed: String, typed: String) {
+        var listedItem = item(by: family, after: 0)
+        listedItem.name = listed
+        #expect(group(items: [listedItem]).uncheckedItem(named: typed) == listedItem)
+        listedItem.name = typed
+        #expect(group(items: [listedItem]).uncheckedItem(named: listed) == listedItem)
+    }
+
+    @Test(arguments: [
+        ("Milk", "Oat milk"), ("Milk", "Buttermilk"), ("Milk", "Milk chocolate"), ("Chocolate milk", "Milk chocolate"),
+        ("Almond milk", "Oat milk"), ("Butter", "Peanut butter"), ("Eggs", "Eggplant"), ("Tomatoes", "Canned tomatoes"),
+        ("Strawberries", "Blueberries"), ("2% milk", "1% milk"), ("Milk", "2% milk"), ("Vitamin B6", "Vitamin B12"),
+        ("Corn", "Popcorn"), ("Glass", "Glue"), ("牛乳", "卵"), ("🍎", "🍌")
+    ])
+    func differentThingsStaySeparate(listed: String, typed: String) {
+        var listedItem = item(by: family, after: 0)
+        listedItem.name = listed
+        #expect(group(items: [listedItem]).uncheckedItem(named: typed) == nil)
+        listedItem.name = typed
+        #expect(group(items: [listedItem]).uncheckedItem(named: listed) == nil)
+    }
+
+    @Test func thingsInTheBasketCanBeNeededAgain() {
+        let bought = item(by: family, after: 0, isChecked: true)
+        let needed = item(by: family, after: 1)
+        #expect(group(items: [bought]).uncheckedItem(named: "Milk") == nil)
+        #expect(group(items: [bought, needed]).uncheckedItem(named: "Milk") == needed)
+    }
+
     @Test func shelvesFollowTheStoreAndKeepTheOrderWithinASection() {
         let names = ["Surprise me", "Soap", "Milk", "Bananas", "Ice cream", "Eggs", "Apples", "Peanut butter"]
         let items = names.map {
