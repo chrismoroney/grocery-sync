@@ -33,13 +33,24 @@ nonisolated struct ItemNameMatcher<Value: Sendable>: Sendable {
 
     /// Lowercase singular words.
     private static func words(in text: String) -> [String] {
-        text.lowercased().split { !$0.isLetter }.map { singular(String($0)) }
+        text.lowercased().split { !$0.isLetter }.map { ItemWord.singular(String($0)) }
     }
+}
 
-    private static func singular(_ word: String) -> String {
+/// Plurals of lowercase words.
+nonisolated enum ItemWord {
+    static func singular(_ word: String) -> String {
         guard word.count > 3, word.hasSuffix("s"), !word.hasSuffix("ss") else { return word }
         if word.hasSuffix("ies") { return word.dropLast(3) + "y" }
         if ["oes", "ches", "shes", "xes", "sses"].contains(where: word.hasSuffix) { return String(word.dropLast(2)) }
         return String(word.dropLast())
+    }
+
+    /// Whether two words differ at most by being plural.
+    static func isSame(_ first: String, _ second: String) -> Bool {
+        if singular(first) == singular(second) { return true }
+        // "Cookies" comes from "cookie", but `singular` can't tell it from "cherries".
+        let (short, long) = first.count < second.count ? (first, second) : (second, first)
+        return short.count > 2 && !short.hasSuffix("s") && long == short + "s"
     }
 }

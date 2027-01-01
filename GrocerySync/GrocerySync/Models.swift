@@ -100,6 +100,12 @@ nonisolated struct GroceryGroup: Codable, Identifiable, Equatable, Sendable {
             .prefix(limit))
     }
 
+    /// Something still to get that goes by this name already. Numbers and every other word
+    /// count, so "oat milk" isn't milk and "2% milk" isn't "1% milk".
+    func uncheckedItem(named name: String) -> GroceryItem? {
+        items.first { !$0.isChecked && Usual.isSameThing($0.name, name) }
+    }
+
     func memberName(_ userId: UUID?) -> String? {
         members.first { $0.userId == userId }?.profile.name
     }
@@ -165,6 +171,13 @@ nonisolated struct Usual: Codable, Identifiable, Equatable, Sendable {
     /// Matches how the server decides two names are the same thing.
     static func key(for name: String) -> String {
         name.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased()
+    }
+
+    /// Looser than comparing keys: plurals are the same thing too.
+    static func isSameThing(_ first: String, _ second: String) -> Bool {
+        let first = key(for: first).split(separator: " ").map(String.init)
+        let second = key(for: second).split(separator: " ").map(String.init)
+        return first.count == second.count && zip(first, second).allSatisfy(ItemWord.isSame)
     }
 }
 

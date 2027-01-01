@@ -33,7 +33,20 @@ private struct GroceryListView: View {
     @EnvironmentObject private var store: GroceryStore
     let group: GroceryGroup
 
+    /// Something that wasn't added because it's on the list already.
+    private struct Duplicate: Equatable {
+        /// New each time, so trying again points at the item again.
+        let id = UUID()
+        /// What was typed, in case it should be added anyway.
+        let name: String
+        let item: GroceryItem
+
+        var message: String { "“\(item.name)” is already on the list" }
+    }
+
     @State private var newItemName = ""
+    @State private var duplicate: Duplicate?
+    @State private var highlightedItemId: UUID?
     @State private var isCelebrating = false
     @State private var prompt: GroceryRow.Prompt?
     @State private var isRenaming = false
@@ -44,6 +57,7 @@ private struct GroceryListView: View {
     @State private var memberError: String?
     @FocusState private var isAddFieldFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
 
     private var shopper: UUID? { group.activeShopper() }
     private var isShopping: Bool { shopper == store.userId }
@@ -59,8 +73,20 @@ private struct GroceryListView: View {
     private var undoable: WaitingDelete? {
         store.waitingDelete?.groupId == group.id ? store.waitingDelete : nil
     }
+    /// Goes away early if the item is checked off or deleted, here or on another phone.
+    private var currentDuplicate: Duplicate? {
+        duplicate.flatMap { shown in
+            group.items.contains { $0.id == shown.item.id && !$0.isChecked } ? shown : nil
+        }
+    }
 
     var body: some View {
+        ScrollViewReader { scroller in
+            list.task(id: duplicate?.id) { await pointOutDuplicate(with: scroller) }
+        }
+    }
+
+    @ViewBuilder private var list: some View {
         let newItemIds = group.newItemIds()
         let waitingItemIds = group.waitingItemIds()
         let answeredItemIds = Set(group.items.filter { [.swap, .skip].contains(group.outStatus(of: $0)) }.map(\.id))
@@ -138,7 +164,7 @@ private struct GroceryListView: View {
         .animation(reduceMotion ? nil : .bouncy(duration: 0.35), value: group.items)
         .safeAreaInset(edge: .bottom, spacing: 0) { addBar }
         .onChange(of: undoable) { _, delete in
-            if let delete { announce(delete) }
+            if let delete { announce("\(delete.message). Undo is above the add field.") }
         }
         // The bar goes away with the list, so there's nothing left to wait for.
         .onDisappear { store.sendWaitingDelete() }
@@ -284,6 +310,14 @@ private struct GroceryListView: View {
 
     private func row(for item: GroceryItem, isNew: Bool = false) -> some View {
         GroceryRow(item: item, group: group, isNew: isNew) { prompt = $0 }
+            .overlay {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(Color.marketTangerine, lineWidth: 4)
+                    .opacity(highlightedItemId == item.id ? 1 : 0)
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: highlightedItemId)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
     }
 
     @ViewBuilder private func sheet(for prompt: GroceryRow.Prompt) -> some View {
@@ -424,15 +458,15 @@ private struct GroceryListView: View {
     }
 
     /// Sits above the add field, and the list makes room for it.
-    private func undoBar(_ delete: WaitingDelete) -> some View {
+    private func messageBar(_ message: String, button: String, action: @escaping () -> Void) -> some View {
         HStack(spacing: 12) {
-            Text(delete.message)
+            Text(message)
                 .font(.subheadline.weight(.bold))
                 .foregroundStyle(Color.marketInk)
                 .lineLimit(2)
                 .truncationMode(.middle)
             Spacer(minLength: 0)
-            Button("Undo") { store.undoDelete() }
+            Button(button, action: action)
                 .buttonStyle(ChunkyButtonStyle(kind: .mint))
         }
         .padding(.leading, 14)
@@ -443,9 +477,9 @@ private struct GroceryListView: View {
         .transition(.opacity)
     }
 
-    private func announce(_ delete: WaitingDelete) {
-        var announcement = AttributedString("\(delete.message). Undo is above the add field.")
-        // Otherwise VoiceOver drops it when focus moves off the deleted row.
+    private func announce(_ message: String) {
+        var announcement = AttributedString(message)
+        // Otherwise VoiceOver drops it when focus moves, such as off a deleted row.
         announcement.accessibilitySpeechAnnouncementPriority = .high
         AccessibilityNotification.Announcement(announcement).post()
     }
@@ -455,7 +489,15 @@ private struct GroceryListView: View {
         let usuals = isAddFieldFocused ? group.suggestedUsuals(matching: newItemName) : []
 
         return VStack(spacing: 10) {
-            if let undoable { undoBar(undoable) }
+            if let undoable {
+                messageBar(undoable.message, button: "Undo") { store.undoDelete() }
+            }
+            if let currentDuplicate {
+                messageBar(currentDuplicate.message, button: "Add anyway") {
+                    store.addItem(named: currentDuplicate.name, to: group.id)
+                    duplicate = nil
+                }
+            }
             if !usuals.isEmpty { usualsShelf(usuals) }
             addField
         }
@@ -464,6 +506,7 @@ private struct GroceryListView: View {
         .background(Color.marketWood.ignoresSafeArea(edges: .bottom))
         .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: usuals)
         .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: undoable)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: currentDuplicate)
     }
 
     /// One tap adds something the group buys a lot.
@@ -479,8 +522,7 @@ private struct GroceryListView: View {
                 HStack(spacing: 8) {
                     ForEach(usuals) { usual in
                         Button {
-                            store.addItem(named: usual.name, to: group.id)
-                            newItemName = ""
+                            add(usual.name)
                         } label: {
                             HStack(spacing: 6) {
                                 Text(GroceryEmoji.emoji(for: usual.name))
@@ -531,9 +573,39 @@ private struct GroceryListView: View {
     private func addItem() {
         guard !trimmedName.isEmpty else { return }
         // The server refuses names longer than this.
-        store.addItem(named: String(trimmedName.prefix(200)), to: group.id)
+        if add(String(trimmedName.prefix(200))) { isAddFieldFocused = true }
+    }
+
+    /// Returns false if it's on the list already, and points that out instead.
+    @discardableResult private func add(_ name: String) -> Bool {
         newItemName = ""
-        isAddFieldFocused = true
+        if let item = group.uncheckedItem(named: name) {
+            duplicate = Duplicate(name: name, item: item)
+            // The keyboard leaves too little room to see the item.
+            isAddFieldFocused = false
+            return false
+        }
+        duplicate = nil
+        store.addItem(named: name, to: group.id)
+        return true
+    }
+
+    private func pointOutDuplicate(with scroller: ScrollViewProxy) async {
+        highlightedItemId = duplicate?.item.id
+        guard let duplicate else { return }
+        announce("\(duplicate.message). Add anyway is above the add field.")
+        do {
+            // The list gets taller as the keyboard goes away, which would throw off the scrolling.
+            try await Task.sleep(for: .seconds(0.3))
+            withAnimation(reduceMotion ? nil : .snappy) { scroller.scrollTo(duplicate.item.id, anchor: .center) }
+            try await Task.sleep(for: .seconds(2.5))
+            highlightedItemId = nil
+            // Finding the button takes longer with VoiceOver.
+            try await Task.sleep(for: .seconds(isVoiceOverOn ? 20 : 4))
+            self.duplicate = nil
+        } catch {
+            // Something else was added, or the list was closed.
+        }
     }
 }
 
